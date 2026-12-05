@@ -164,4 +164,23 @@
     <string name="cd_connection_status">Connection status indicator</string>
     <string name="cd_battery_status">Battery level indicator</string>
     <string name="cd_security_lock">Encrypted storage indicator</string>
+
+    <!-- Splash Screen -->
+    <string name="splash_tagline">Transparent Device Security &amp; Sync</string>
+    <string name="splash_loading_label">Initializing encrypted storage…</string>
+    <string name="splash_continue">Get Started</string>
+
+    <!-- Step-by-Step Guide -->
+    <string name="guide_title">Step-by-Step Connection Guide</string>
+    <string name="guide_subtitle">Follow these 4 simple steps to connect and manage your device.</string>
+    <string name="guide_toggle_show">Show Steps</string>
+    <string name="guide_toggle_hide">Hide Steps</string>
+    <string name="guide_step1_title">Choose Mode &amp; Consents</string>
+    <string name="guide_step1_desc">Pick Personal or Enterprise mode and review each optional telemetry permission one by one.</string>
+    <string name="guide_step2_title">Set Server URL &amp; Test Connection</string>
+    <string name="guide_step2_desc">Enter your GOOX Secure API URL (Cloud Run or ngrok) and tap Test Connection to confirm HTTP 200.</string>
+    <string name="guide_step3_title">Scan QR Code or Enter Code</string>
+    <string name="guide_step3_desc">Open Add Device on the GOOX Secure web dashboard, then scan the QR code or enter the 6-digit pairing code.</string>
+    <string name="guide_step4_title">Sync Telemetry &amp; Commands</string>
+    <string name="guide_step4_desc">Tap Sync Now to upload live health metrics, or Check Pending Commands to respond to dashboard actions.</string>
 </resources>

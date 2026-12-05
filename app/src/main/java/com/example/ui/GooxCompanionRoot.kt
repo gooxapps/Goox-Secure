@@ -56,16 +56,27 @@ import com.example.ui.screens.EnterpriseManagementScreen
 import com.example.ui.screens.OnboardingDisclosureScreen
 import com.example.ui.screens.PairingScreen
 import com.example.ui.screens.PrivacyControlsScreen
+import com.example.ui.screens.SplashScreen
+import kotlinx.coroutines.delay
 
 @Composable
 fun GooxCompanionRoot(
     viewModel: CompanionViewModel,
     modifier: Modifier = Modifier,
+    enableLaunchSplash: Boolean = false,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var activePermissionPurpose by remember { mutableStateOf("RUNTIME_PERMISSION") }
+    var showSplash by remember(enableLaunchSplash) { mutableStateOf(enableLaunchSplash) }
+
+    LaunchedEffect(enableLaunchSplash) {
+        if (enableLaunchSplash) {
+            delay(1300L)
+            showSplash = false
+        }
+    }
 
     val openExternalUrl: (String) -> Unit = remember(context) {
         { url ->
@@ -106,7 +117,19 @@ fun GooxCompanionRoot(
         viewModel.clearSnackbar()
     }
 
+    if (showSplash) {
+        SplashScreen(
+            onContinue = { showSplash = false },
+            modifier = modifier,
+        )
+        return
+    }
+
     if (!state.isInitialized) {
+        SplashScreen(
+            onContinue = {},
+            modifier = modifier,
+        )
         return
     }
 

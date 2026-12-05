@@ -620,5 +620,28 @@ class CompanionUiFlowTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("linked_account_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("step_by_step_guide_card").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `splash screen displays in light theme and transitions into onboarding`() {
+        val repo = FakeCompanionRepository(disclosureInitiallyAccepted = false)
+        val viewModel = CompanionViewModel(repo)
+
+        composeRule.setContent {
+            GooxCompanionTheme(darkTheme = false) {
+                GooxCompanionRoot(
+                    viewModel = viewModel,
+                    enableLaunchSplash = true,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("splash_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("splash_continue_button").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("disclosure_header_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("step_by_step_guide_card").performScrollTo().assertIsDisplayed()
     }
 }

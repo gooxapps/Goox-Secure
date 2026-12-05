@@ -1,51 +1,26 @@
 package com.example.ui.theme
 
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
-private val GooxDarkColorScheme = darkColorScheme(
-    primary = SignalTealBright,
-    onPrimary = VaultNavy,
-    primaryContainer = SignalTealContainerDark,
-    onPrimaryContainer = Color(0xFF99F6E4),
-    secondary = AmberWarningBright,
-    onSecondary = VaultNavy,
-    secondaryContainer = AmberContainerDark,
-    onSecondaryContainer = Color(0xFFFDE68A),
-    tertiary = EmeraldOnlineBright,
-    onTertiary = VaultNavy,
-    background = VaultNavy,
-    onBackground = InkOnDark,
-    surface = VaultSlateDark,
-    onSurface = InkOnDark,
-    surfaceVariant = VaultSurfaceDark,
-    onSurfaceVariant = InkMutedOnDark,
-    outline = VaultBorderDark,
-    outlineVariant = Color(0xFF1B3A4C),
-    error = CrimsonAlertBright,
-    onError = VaultNavy,
-    errorContainer = CrimsonContainerDark,
-    onErrorContainer = Color(0xFFFECACA),
-)
-
 private val GooxLightColorScheme = lightColorScheme(
     primary = SignalTeal,
     onPrimary = Color.White,
     primaryContainer = SignalTealContainerLight,
-    onPrimaryContainer = Color(0xFF064E4D),
-    secondary = AmberWarning,
+    onPrimaryContainer = SignalTealDeep,
+    secondary = SkyAccent,
     onSecondary = Color.White,
     secondaryContainer = AmberContainerLight,
     onSecondaryContainer = Color(0xFF78350F),
     tertiary = EmeraldOnline,
     onTertiary = Color.White,
+    tertiaryContainer = EmeraldContainerLight,
+    onTertiaryContainer = Color(0xFF064E3B),
     background = PaperCanvas,
     onBackground = InkPrimary,
     surface = PaperCard,
@@ -53,7 +28,7 @@ private val GooxLightColorScheme = lightColorScheme(
     surfaceVariant = PaperSurfaceVariant,
     onSurfaceVariant = InkSecondary,
     outline = OutlineLight,
-    outlineVariant = Color(0xFFDDE7EE),
+    outlineVariant = OutlineSubtle,
     error = CrimsonAlert,
     onError = Color.White,
     errorContainer = CrimsonContainerLight,
@@ -61,8 +36,8 @@ private val GooxLightColorScheme = lightColorScheme(
 )
 
 private val GooxShapes = Shapes(
-    extraSmall = RoundedCornerShape(6.dp),
-    small = RoundedCornerShape(10.dp),
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
     medium = RoundedCornerShape(16.dp),
     large = RoundedCornerShape(22.dp),
     extraLarge = RoundedCornerShape(28.dp),
@@ -70,10 +45,11 @@ private val GooxShapes = Shapes(
 
 @Composable
 fun GooxCompanionTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) GooxDarkColorScheme else GooxLightColorScheme
+    // App intentionally enforces the crisp light daylight security theme across all system modes.
+    val colorScheme = GooxLightColorScheme
 
     MaterialTheme(
         colorScheme = colorScheme,

@@ -59,11 +59,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.Brush
 import com.example.R
 import com.example.domain.PendingLinkConfirmation
 import com.example.security.SecureScreenEffect
 import com.example.ui.CompanionUiState
 import com.example.ui.PairingAuthMode
+import com.example.ui.components.StepByStepGuideCard
+import com.example.ui.theme.JetBrainsMono
+import com.example.ui.theme.PaperCanvas
+import com.example.ui.theme.PaperHeroStart
 
 @Composable
 fun PairingScreen(
@@ -94,7 +99,14 @@ fun PairingScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background),
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        PaperHeroStart.copy(alpha = 0.4f),
+                        PaperCanvas,
+                    ),
+                ),
+            ),
     ) {
         Column(
             modifier = Modifier
@@ -154,6 +166,14 @@ fun PairingScreen(
                     onCancel = onCancelConfirm,
                 )
             } else {
+                StepByStepGuideCard(
+                    disclosureCompleted = state.disclosureAccepted,
+                    serverConnected = state.connectionTestResult?.isSuccess == true,
+                    devicePaired = false,
+                    telemetrySynced = false,
+                    initiallyExpanded = false,
+                )
+
                 // Editable Server URL & Health Probe Card
                 ServerUrlConfigurationCard(
                     serverUrlInput = state.serverUrlInput,
@@ -504,7 +524,7 @@ private fun ConfirmDetailRow(
         Text(
             text = value,
             style = if (monospace) {
-                MaterialTheme.typography.labelMedium
+                MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMono)
             } else {
                 MaterialTheme.typography.titleMedium
             },

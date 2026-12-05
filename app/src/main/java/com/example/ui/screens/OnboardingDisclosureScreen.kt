@@ -54,6 +54,11 @@ import com.example.domain.ManagementMode
 import com.example.ui.CompanionUiState
 import com.example.ui.CompanionViewModel
 
+import com.example.ui.components.StepByStepGuideCard
+import com.example.ui.theme.PaperCanvas
+import com.example.ui.theme.PaperHeroEnd
+import com.example.ui.theme.PaperHeroStart
+
 /**
  * Stepped one-by-one onboarding flow.
  * - Never shows or promises an "Allow all" button.
@@ -86,8 +91,8 @@ fun OnboardingDisclosureScreen(
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                        PaperHeroStart.copy(alpha = 0.45f),
+                        PaperCanvas,
                     ),
                 ),
             ),
@@ -127,6 +132,7 @@ fun OnboardingDisclosureScreen(
                 }
                 LinearProgressIndicator(
                     progress = { (step + 1).toFloat() / totalSteps.toFloat() },
+                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -221,19 +227,27 @@ private fun StepOneDisclosureAndMode(
 ) {
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("disclosure_header_card"),
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.linearGradient(
+                        colors = listOf(PaperHeroStart, PaperHeroEnd),
+                    ),
+                )
+                .padding(20.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -269,6 +283,14 @@ private fun StepOneDisclosureAndMode(
             )
         }
     }
+
+    StepByStepGuideCard(
+        disclosureCompleted = false,
+        serverConnected = false,
+        devicePaired = false,
+        telemetrySynced = false,
+        initiallyExpanded = false,
+    )
 
     // Clear Mode Separation Selection
     ModeChoiceCard(
