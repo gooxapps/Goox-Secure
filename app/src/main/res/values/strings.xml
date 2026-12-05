@@ -39,23 +39,38 @@
     <string name="pairing_mode_code">Pairing Code / QR</string>
     <string name="pairing_mode_signin">Account Sign-In</string>
     <string name="pairing_code_label">One-time pairing code or QR payload</string>
-    <string name="pairing_code_hint">e.g. GOOX-4829-AF10 or goox://pair?session=…</string>
-    <string name="pairing_code_helper">Generate a short-lived code from your GOOX Secure web dashboard under Add Device.</string>
+    <string name="pairing_code_hint">e.g. GX-123-456 or 123456</string>
+    <string name="pairing_code_helper">Generate a short-lived code or QR code from your GOOX Secure web dashboard under Add Device.</string>
     <string name="pairing_email_label">Account email</string>
     <string name="pairing_password_label">Password</string>
     <string name="pairing_device_name_label">Friendly device name</string>
     <string name="pairing_claim_button">Claim Pairing Session</string>
     <string name="pairing_signin_button">Sign In &amp; Link Device</string>
-    <string name="pairing_endpoint_label">API Endpoint</string>
+    <string name="pairing_scan_qr_button">Scan Pairing QR Code</string>
+    <string name="pairing_qr_scanner_title">Scan Pairing QR Code</string>
+    <string name="pairing_qr_scanner_instruction">Point your camera at the QR code shown on your GOOX Secure dashboard. Nothing is photographed or saved.</string>
+    <string name="pairing_qr_scanner_invalid">Not a valid GOOX pairing QR code. Point at your dashboard QR code or enter the code manually.</string>
+    <string name="pairing_qr_scanner_camera_unavailable">Camera unavailable on this device. Enter your pairing code manually.</string>
+    <string name="pairing_qr_scanner_manual_fallback">Enter Code Manually</string>
+    <string name="pairing_camera_rationale_title">Allow Camera for QR Scanning?</string>
+    <string name="pairing_camera_rationale_body">GOOX Secure uses the camera only while this scanner is open to read the pairing QR code from your dashboard. No photos or videos are recorded, stored, or uploaded.</string>
+    <string name="pairing_camera_declined_notice">Camera permission declined — you can still type or paste your pairing code below.</string>
+    <string name="pairing_endpoint_label">Server URL</string>
+    <string name="pairing_server_url_placeholder">https://your-api.run.app or http://192.168.x.x:3000</string>
+    <string name="pairing_server_url_helper">Supports Cloud Run HTTPS or local LAN/tunnel HTTP URLs for testing.</string>
+    <string name="pairing_test_connection">Test Connection</string>
+    <string name="pairing_testing_connection">Testing…</string>
     <string name="pairing_screen_protected">Screenshot protection active on this screen</string>
 
     <!-- Confirm Link Step -->
     <string name="confirm_link_title">Confirm Device Link</string>
-    <string name="confirm_link_subtitle">Verify that this GOOX Secure account belongs to you before storing device credentials.</string>
-    <string name="confirm_link_account_label">Account</string>
-    <string name="confirm_link_email_label">Email</string>
+    <string name="confirm_link_subtitle">Verify the server and device details below before saving your GOOX Secure credentials.</string>
+    <string name="confirm_link_account_label">Account / Dashboard</string>
+    <string name="confirm_link_email_label">Email / Server</string>
     <string name="confirm_link_device_label">Device Name</string>
+    <string name="confirm_link_device_id_label">Assigned Device ID</string>
     <string name="confirm_link_session_label">Pairing Session</string>
+    <string name="confirm_link_categories_label">Consented Telemetry</string>
     <string name="confirm_link_button">Confirm Link</string>
     <string name="confirm_link_cancel">Cancel</string>
 
@@ -70,6 +85,8 @@
     <string name="status_not_charging">On battery</string>
     <string name="status_android_version">Android Version</string>
     <string name="status_app_version">App Version</string>
+    <string name="status_network_label">Network</string>
+    <string name="status_storage_ram_label">Storage &amp; RAM</string>
     <string name="status_enabled_categories">Enabled Data Categories</string>
     <string name="status_none_enabled">No telemetry categories enabled</string>
     <string name="status_offline_banner">Offline mode — permitted telemetry is encrypted and queued locally for automatic retry.</string>

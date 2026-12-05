@@ -84,6 +84,7 @@ class CommandProcessor(
                 command.commandId,
                 CommandAckRequest(
                     status = CommandExecutionStatus.REJECTED_FORBIDDEN_COMMAND.name,
+                    result = message,
                     message = message,
                     completedAtEpochMs = now,
                 ),
@@ -105,6 +106,7 @@ class CommandProcessor(
                 command.commandId,
                 CommandAckRequest(
                     status = CommandExecutionStatus.FAILED.name,
+                    result = message,
                     message = message,
                     completedAtEpochMs = now,
                 ),
@@ -127,6 +129,7 @@ class CommandProcessor(
                 command.commandId,
                 CommandAckRequest(
                     status = CommandExecutionStatus.REJECTED_UNKNOWN_COMMAND.name,
+                    result = message,
                     message = message,
                     completedAtEpochMs = now,
                 ),
@@ -148,6 +151,7 @@ class CommandProcessor(
                 command.commandId,
                 CommandAckRequest(
                     status = CommandExecutionStatus.DENIED_BY_MODE.name,
+                    result = message,
                     message = message,
                     completedAtEpochMs = now,
                 ),
@@ -285,11 +289,16 @@ class CommandProcessor(
 
         // 7. Send authenticated acknowledgement and record audit trail
         val completedAt = clock()
+        val ackStatus = when (outcome.status) {
+            CommandExecutionStatus.EXECUTED -> "COMPLETED"
+            else -> outcome.status.name
+        }
         val ackSent = sendAcknowledgement(
             session.deviceId,
             command.commandId,
             CommandAckRequest(
-                status = outcome.status.name,
+                status = ackStatus,
+                result = outcome.message,
                 message = outcome.message,
                 completedAtEpochMs = completedAt,
             ),

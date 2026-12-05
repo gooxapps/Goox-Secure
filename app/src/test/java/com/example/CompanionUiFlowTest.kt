@@ -10,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.example.config.AppConfig
 import com.example.data.api.ApiResult
@@ -17,6 +18,7 @@ import com.example.data.api.DeleteDataResponse
 import com.example.data.api.ExportDataInstructionsResponse
 import com.example.data.local.StoredAppPreferences
 import com.example.data.repository.CompanionRepository
+import com.example.data.repository.ConnectionTestResult
 import com.example.data.repository.OperationFeedback
 import com.example.data.repository.SyncOutcome
 import com.example.domain.AuditEventType
@@ -66,6 +68,13 @@ class CompanionUiFlowTest {
             isDebugBuild = true,
             requireHttps = true,
         )
+
+        private val _serverUrl = MutableStateFlow(appConfig.apiBaseUrl)
+        override val serverUrlFlow: StateFlow<String> = _serverUrl.asStateFlow()
+
+        private val _connectionTest = MutableStateFlow<ConnectionTestResult?>(null)
+        override val connectionTestFeedbackFlow: StateFlow<ConnectionTestResult?> =
+            _connectionTest.asStateFlow()
 
         private val _prefs = MutableStateFlow(
             StoredAppPreferences(
@@ -133,6 +142,27 @@ class CompanionUiFlowTest {
         override fun hasFineLocationPermission(): Boolean = false
         override fun hasAnyLocationPermission(): Boolean = false
         override fun hasNotificationPermission(): Boolean = true
+        override fun hasCameraPermission(): Boolean = false
+
+        override suspend fun updateServerUrl(rawUrl: String): OperationFeedback {
+            if (!AppConfig.isValidServerUrl(rawUrl, allowHttp = true)) {
+                return OperationFeedback.Error("Invalid URL")
+            }
+            val normalized = AppConfig.normalizeBaseUrl(rawUrl)
+            _serverUrl.value = normalized
+            return OperationFeedback.Info("Saved $normalized")
+        }
+
+        override suspend fun testServerConnection(rawUrl: String): OperationFeedback {
+            val res = updateServerUrl(rawUrl)
+            if (res is OperationFeedback.Error) {
+                _connectionTest.value = ConnectionTestResult(false, res.message, rawUrl)
+                return res
+            }
+            val msg = "Connected: goox-secure-api (HTTP 200)"
+            _connectionTest.value = ConnectionTestResult(true, msg, _serverUrl.value)
+            return OperationFeedback.Info(msg)
+        }
 
         override suspend fun selectManagementMode(mode: ManagementMode) {
             _prefs.value = _prefs.value.copy(managementMode = mode)
@@ -160,6 +190,10 @@ class CompanionUiFlowTest {
                     accountName = "Pat Morgan",
                     deviceName = deviceName.ifBlank { "Test Pixel" },
                     expiresAtEpochMs = System.currentTimeMillis() + 300_000L,
+                    directDeviceId = "1",
+                    directDeviceToken = "dev_test_token",
+                    serverUrl = _serverUrl.value,
+                    consentedCategories = listOf("BATTERY_TELEMETRY", "NETWORK_STATUS", "STORAGE_HEALTH", "SECURITY_ALERTS"),
                 ),
             )
         }
@@ -517,5 +551,74 @@ class CompanionUiFlowTest {
 
         // 3. Returns cleanly to Pairing screen after unlinking
         composeRule.onNodeWithTag("pairing_code_input").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `scan qr button explains camera usage first and scanned qr payload opens confirm link screen`() {
+        val repo = FakeCompanionRepository(disclosureInitiallyAccepted = true)
+        val viewModel = CompanionViewModel(repo)
+
+        composeRule.setContent {
+            GooxCompanionTheme {
+                GooxCompanionRoot(viewModel = viewModel)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Tapping Scan Pairing QR Code shows in-app camera rationale before system prompt
+        composeRule.onNodeWithTag("scan_qr_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("camera_rationale_dialog").assertIsDisplayed()
+
+        // 2. Declining camera permission falls back gracefully to manual code entry
+        composeRule.onNodeWithTag("camera_rationale_decline").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pairing_error_banner").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("pairing_code_input").performScrollTo().assertIsDisplayed()
+
+        // 3. A scanned goox://pair QR payload populates and claims the session to Confirm Link
+        composeRule.runOnIdle {
+            viewModel.onQrCodeScanned("goox://pair?session=PS-9001&code=4829AF10")
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("confirm_link_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Pat Morgan").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_link_button").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun `server url test connection and json qr pairing flow work end to end`() {
+        val repo = FakeCompanionRepository(disclosureInitiallyAccepted = true)
+        val viewModel = CompanionViewModel(repo)
+
+        composeRule.setContent {
+            GooxCompanionTheme {
+                GooxCompanionRoot(viewModel = viewModel)
+            }
+        }
+        composeRule.waitForIdle()
+
+        // 1. Edit Server URL and run Test Connection
+        composeRule.onNodeWithTag("server_url_input").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("server_url_input").performTextInput("http://192.168.1.50:3000")
+        composeRule.onNodeWithTag("test_connection_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("connection_test_status").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Connected: goox-secure-api (HTTP 200)").assertIsDisplayed()
+
+        // 2. Scan JSON QR payload from dashboard -> Confirm Link shows Device ID 1 & consented categories
+        composeRule.runOnIdle {
+            viewModel.onQrCodeScanned("""{"pairingSessionId":"12","code":"GX-123-456","expiresAt":"2026-12-05T00:00:00Z"}""")
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("confirm_link_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("1").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_link_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("linked_account_card").assertIsDisplayed()
     }
 }

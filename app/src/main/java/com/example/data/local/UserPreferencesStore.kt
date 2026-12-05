@@ -32,6 +32,7 @@ data class StoredAppPreferences(
     val enterprisePolicyState: EnterprisePolicyState = EnterprisePolicyState(),
     val lastSuccessfulSyncEpochMs: Long? = null,
     val recentAuditRecords: List<LocalAuditRecord> = emptyList(),
+    val customServerUrl: String? = null,
 )
 
 /**
@@ -100,7 +101,25 @@ class UserPreferencesStore(
             enterprisePolicyState = enterprisePolicy,
             lastSuccessfulSyncEpochMs = prefs[KEY_LAST_SUCCESSFUL_SYNC],
             recentAuditRecords = audits,
+            customServerUrl = prefs[KEY_CUSTOM_SERVER_URL],
         )
+    }
+
+    private val syncUrlPrefs by lazy {
+        context.getSharedPreferences(SYNC_URL_PREFS, Context.MODE_PRIVATE)
+    }
+
+    fun getServerUrlSync(defaultUrl: String): String {
+        return syncUrlPrefs.getString(KEY_SYNC_SERVER_URL, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: defaultUrl
+    }
+
+    suspend fun setCustomServerUrl(url: String) {
+        syncUrlPrefs.edit().putString(KEY_SYNC_SERVER_URL, url).apply()
+        context.gooxPreferencesDataStore.edit { prefs ->
+            prefs[KEY_CUSTOM_SERVER_URL] = url
+        }
     }
 
     suspend fun setManagementMode(mode: ManagementMode) {
@@ -199,5 +218,8 @@ class UserPreferencesStore(
         private val KEY_ENT_USB_RESTRICTED = booleanPreferencesKey("ent_usb_restricted")
         private val KEY_ENT_WIFI_SSID = stringPreferencesKey("ent_wifi_ssid")
         private val KEY_ENT_RESTRICTED_PKGS = stringPreferencesKey("ent_restricted_pkgs")
+        private val KEY_CUSTOM_SERVER_URL = stringPreferencesKey("custom_server_url")
+        private const val SYNC_URL_PREFS = "goox_server_endpoint"
+        private const val KEY_SYNC_SERVER_URL = "server_url"
     }
 }

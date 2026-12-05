@@ -2,6 +2,7 @@ package com.example.system
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -12,7 +13,10 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Environment
+import android.os.StatFs
 import androidx.core.content.ContextCompat
+import java.util.Locale
 import com.example.config.AppConfig
 import com.example.data.api.DeviceMetadataDto
 import com.example.domain.DeviceHealthSnapshot
@@ -54,6 +58,13 @@ class DeviceTelemetryCollector(
         }
     }
 
+    fun hasCameraPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.CAMERA,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     fun isNetworkConnected(): Boolean {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return false
@@ -61,6 +72,41 @@ class DeviceTelemetryCollector(
         val caps = cm.getNetworkCapabilities(network) ?: return false
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
+
+    fun captureNetworkType(): String {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return "Offline"
+        val network = cm.activeNetwork ?: return "Offline"
+        val caps = cm.getNetworkCapabilities(network) ?: return "Offline"
+        return when {
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "WiFi"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Cellular"
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) -> "Connected"
+            else -> "Offline"
+        }
+    }
+
+    fun captureStorageUsage(): String = runCatching {
+        val stat = StatFs(Environment.getDataDirectory().path)
+        val totalBytes = stat.totalBytes
+        val availBytes = stat.availableBytes
+        val usedBytes = (totalBytes - availBytes).coerceAtLeast(0L)
+        val usedGb = usedBytes / 1_073_741_824.0
+        val totalGb = totalBytes / 1_073_741_824.0
+        String.format(Locale.US, "%.1f GB / %.1f GB", usedGb, totalGb)
+    }.getOrDefault("Unavailable")
+
+    fun captureRamUsage(): String = runCatching {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            ?: return@runCatching "Unavailable"
+        val info = ActivityManager.MemoryInfo()
+        am.getMemoryInfo(info)
+        val usedBytes = (info.totalMem - info.availMem).coerceAtLeast(0L)
+        val usedGb = usedBytes / 1_073_741_824.0
+        val totalGb = info.totalMem / 1_073_741_824.0
+        String.format(Locale.US, "%.1f GB / %.1f GB", usedGb, totalGb)
+    }.getOrDefault("Unavailable")
 
     fun captureDeviceHealth(): DeviceHealthSnapshot {
         val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -82,6 +128,7 @@ class DeviceTelemetryCollector(
             .trim()
             .ifBlank { "Android Device" }
 
+        val networkType = captureNetworkType()
         return DeviceHealthSnapshot(
             batteryPercent = batteryPercent,
             isCharging = isCharging,
@@ -90,6 +137,9 @@ class DeviceTelemetryCollector(
             appVersion = appConfig.appVersionName,
             isNetworkConnected = isNetworkConnected(),
             capturedAtEpochMs = System.currentTimeMillis(),
+            networkType = networkType,
+            storageUsage = captureStorageUsage(),
+            ramUsage = captureRamUsage(),
         )
     }
 

@@ -86,6 +86,7 @@ class AppContainer(context: Context) {
             config = appConfig,
             tokenStore = tokenStore,
             moshi = moshi,
+            baseUrlProvider = { preferencesStore.getServerUrlSync(appConfig.apiBaseUrl) },
             onSessionExpired = {
                 repository.handleSessionExpiredFromInterceptor()
             },

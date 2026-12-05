@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
-    <!-- Enforce HTTPS (cleartext disabled) across all domains by default -->
-    <base-config cleartextTrafficPermitted="false">
+    <!-- Allow cleartext HTTP for user-configured local LAN / tunnel URLs during testing while trusting system CAs for HTTPS -->
+    <base-config cleartextTrafficPermitted="true">
         <trust-anchors>
             <certificates src="system" />
         </trust-anchors>

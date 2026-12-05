@@ -11,15 +11,25 @@ data class AppConfig(
     val requireHttps: Boolean = !BuildConfig.DEBUG,
 ) {
     init {
-        require(apiBaseUrl.startsWith("https://") || (!requireHttps && apiBaseUrl.startsWith("http://"))) {
-            "API base URL must use HTTPS in production builds."
+        require(isValidServerUrl(apiBaseUrl, allowHttp = !requireHttps)) {
+            "API base URL must be a valid HTTP/HTTPS endpoint."
         }
     }
 
     companion object {
         fun normalizeBaseUrl(rawUrl: String): String {
             val trimmed = rawUrl.trim()
+            if (trimmed.isEmpty()) return ""
             return if (trimmed.endsWith("/")) trimmed else "$trimmed/"
+        }
+
+        fun isValidServerUrl(rawUrl: String, allowHttp: Boolean = true): Boolean {
+            val trimmed = rawUrl.trim()
+            val hasValidScheme = trimmed.startsWith("https://", ignoreCase = true) ||
+                (allowHttp && trimmed.startsWith("http://", ignoreCase = true))
+            if (!hasValidScheme || trimmed.contains(" ")) return false
+            val afterScheme = trimmed.substringAfter("://", "")
+            return afterScheme.isNotBlank() && afterScheme != "/"
         }
 
         fun isSafeExternalUrl(url: String): Boolean {

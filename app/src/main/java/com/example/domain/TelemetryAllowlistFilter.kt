@@ -37,6 +37,9 @@ object TelemetryAllowlistFilter {
                 deviceModel = deviceHealth.deviceModel,
                 appVersion = deviceHealth.appVersion,
                 networkConnected = deviceHealth.isNetworkConnected,
+                networkType = deviceHealth.networkType,
+                storageUsage = deviceHealth.storageUsage,
+                ramUsage = deviceHealth.ramUsage,
             )
         } else {
             null

@@ -94,6 +94,12 @@ fun GooxCompanionRoot(
         viewModel.onSystemPermissionsResult(activePermissionPurpose, results)
     }
 
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        viewModel.onCameraPermissionResult(granted)
+    }
+
     LaunchedEffect(state.snackbarMessage) {
         val message = state.snackbarMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
@@ -146,11 +152,23 @@ fun GooxCompanionRoot(
         }
         PairingScreen(
             state = state,
+            onServerUrlChanged = viewModel::updateServerUrlInput,
+            onTestConnection = viewModel::testServerConnection,
             onSelectMode = viewModel::setPairingMode,
             onPairingCodeChanged = viewModel::updatePairingCode,
             onEmailChanged = viewModel::updateSignInEmail,
             onPasswordChanged = viewModel::updateSignInPassword,
             onDeviceNameChanged = viewModel::updateDeviceName,
+            onRequestScanQr = viewModel::requestOpenQrScanner,
+            onContinueCameraPermission = {
+                viewModel.dismissCameraRationale(declinedByUser = false)
+                cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+            },
+            onDeclineCameraPermission = {
+                viewModel.dismissCameraRationale(declinedByUser = true)
+            },
+            onQrCodeScanned = viewModel::onQrCodeScanned,
+            onDismissQrScanner = viewModel::closeQrScanner,
             onSubmitClaim = viewModel::submitPairingClaim,
             onConfirmLink = viewModel::confirmPendingLink,
             onCancelConfirm = viewModel::cancelPendingLink,

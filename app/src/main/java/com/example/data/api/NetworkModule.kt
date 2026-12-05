@@ -11,6 +11,7 @@ import javax.net.ssl.HttpsURLConnection
 import kotlinx.coroutines.delay
 import okhttp3.Authenticator
 import okhttp3.ConnectionSpec
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -26,6 +27,8 @@ object NetworkModule {
     private const val HEADER_RETRY_COUNT = "X-Goox-Auth-Retry"
 
     fun createMoshi(): Moshi = Moshi.Builder()
+        .add(PairingClaimResponseJsonAdapter())
+        .add(BackendCommandItemDtoJsonAdapter())
         .addLast(KotlinJsonAdapterFactory())
         .build()
 
@@ -33,6 +36,7 @@ object NetworkModule {
         config: AppConfig,
         tokenStore: TokenStore,
         moshi: Moshi = createMoshi(),
+        baseUrlProvider: () -> String = { config.apiBaseUrl },
         onSessionExpired: () -> Unit = {},
     ): GooxApiService {
         val baseClientBuilder = OkHttpClient.Builder()
@@ -43,17 +47,22 @@ object NetworkModule {
             .hostnameVerifier { hostname, session ->
                 HttpsURLConnection.getDefaultHostnameVerifier().verify(hostname, session)
             }
-            .addInterceptor(HttpsEnforcementInterceptor(requireHttps = config.requireHttps))
+            .addInterceptor(DynamicBaseUrlInterceptor(baseUrlProvider))
+            .addInterceptor(
+                HttpsEnforcementInterceptor(
+                    shouldRequireHttps = {
+                        config.requireHttps &&
+                            AppConfig.normalizeBaseUrl(baseUrlProvider()) == AppConfig.normalizeBaseUrl(config.apiBaseUrl)
+                    },
+                ),
+            )
             .addInterceptor(RedactedNetworkLoggingInterceptor())
-
-        if (config.requireHttps) {
-            baseClientBuilder.connectionSpecs(listOf(ConnectionSpec.MODERN_TLS))
-        }
+            .connectionSpecs(listOf(ConnectionSpec.MODERN_TLS, ConnectionSpec.CLEARTEXT))
 
         // Dedicated refresh client without the Authenticator to prevent recursive 401 loops.
         val refreshClient = baseClientBuilder.build()
         val refreshService = Retrofit.Builder()
-            .baseUrl(config.apiBaseUrl)
+            .baseUrl(AppConfig.normalizeBaseUrl(config.apiBaseUrl))
             .client(refreshClient)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
@@ -71,7 +80,7 @@ object NetworkModule {
             .build()
 
         return Retrofit.Builder()
-            .baseUrl(config.apiBaseUrl)
+            .baseUrl(AppConfig.normalizeBaseUrl(config.apiBaseUrl))
             .client(authenticatedClient)
             .addConverterFactory(MoshiConverterFactory.create(moshi))
             .build()
@@ -102,22 +111,32 @@ object NetworkModule {
                         return ApiResult.Success(body)
                     }
                     @Suppress("UNCHECKED_CAST")
-                    if (response.code() == 204 || Unit::class.java == Any::class.java) {
-                        return ApiResult.Success(Unit as T)
-                    }
-                    // Allow Unit responses with empty body on 200/202/204
-                    @Suppress("UNCHECKED_CAST")
                     return ApiResult.Success(Unit as T)
                 }
 
                 val status = response.code()
-                val parsedError = runCatching {
-                    response.errorBody()?.string()?.let { errorAdapter.fromJson(it) }
-                }.getOrNull()
+                val rawErrorBody = runCatching { response.errorBody()?.string() }.getOrNull()
+                val parsedError = rawErrorBody?.let {
+                    runCatching { errorAdapter.fromJson(it) }.getOrNull()
+                }
+                val resolvedErrorCode = parsedError?.code ?: parsedError?.error
 
                 if (status == 401) {
                     return ApiResult.Unauthorized(
                         parsedError?.message ?: "Your session expired. Sign in or re-pair this device.",
+                    )
+                }
+
+                if (status == 403 && (
+                        resolvedErrorCode.equals("DEVICE_REVOKED", ignoreCase = true) ||
+                            rawErrorBody?.contains("DEVICE_REVOKED", ignoreCase = true) == true
+                        )
+                ) {
+                    return ApiResult.HttpError(
+                        statusCode = 403,
+                        errorCode = "DEVICE_REVOKED",
+                        message = parsedError?.message ?: "This device link was revoked from the dashboard. Re-pair to continue.",
+                        isRetryable = false,
                     )
                 }
 
@@ -130,7 +149,7 @@ object NetworkModule {
 
                 return ApiResult.HttpError(
                     statusCode = status,
-                    errorCode = parsedError?.code,
+                    errorCode = resolvedErrorCode,
                     message = parsedError?.message ?: "Server returned HTTP $status.",
                     isRetryable = retryable,
                 )
@@ -142,7 +161,7 @@ object NetworkModule {
                 }
                 RedactingLogger.w(TAG, "Network I/O error after $attempt attempt(s): ${ioe.javaClass.simpleName}")
                 return ApiResult.NetworkError(
-                    message = "Unable to reach the GOOX Secure API server. Check your connection or API endpoint.",
+                    message = "Unable to reach the GOOX Secure API server. Check the Server URL and connection.",
                     isRetryable = true,
                 )
             } catch (e: Exception) {
@@ -153,12 +172,47 @@ object NetworkModule {
         return ApiResult.NetworkError("Request timed out after retries.")
     }
 
-    internal class HttpsEnforcementInterceptor(
-        private val requireHttps: Boolean,
+    internal class DynamicBaseUrlInterceptor(
+        private val baseUrlProvider: () -> String,
     ) : Interceptor {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
-            if (requireHttps && !request.url.isHttps) {
+            val targetBase = AppConfig.normalizeBaseUrl(baseUrlProvider()).toHttpUrlOrNull()
+                ?: return chain.proceed(request)
+
+            val originalUrl = request.url
+            val baseSegments = targetBase.pathSegments.filter { it.isNotEmpty() }
+            val originalSegments = originalUrl.pathSegments
+
+            val newUrlBuilder = originalUrl.newBuilder()
+                .scheme(targetBase.scheme)
+                .host(targetBase.host)
+                .port(targetBase.port)
+
+            if (baseSegments.isNotEmpty()) {
+                val combined = (baseSegments + originalSegments).filter { it.isNotEmpty() }
+                for (i in originalSegments.indices.reversed()) {
+                    newUrlBuilder.removePathSegment(i)
+                }
+                combined.forEach { segment ->
+                    newUrlBuilder.addPathSegment(segment)
+                }
+            }
+
+            return chain.proceed(
+                request.newBuilder()
+                    .url(newUrlBuilder.build())
+                    .build(),
+            )
+        }
+    }
+
+    internal class HttpsEnforcementInterceptor(
+        private val shouldRequireHttps: () -> Boolean,
+    ) : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            if (shouldRequireHttps() && !request.url.isHttps) {
                 throw IOException("Blocked insecure non-HTTPS request to ${request.url.host}")
             }
             return chain.proceed(request)
@@ -171,7 +225,8 @@ object NetworkModule {
         override fun intercept(chain: Interceptor.Chain): Response {
             val request = chain.request()
             val path = request.url.encodedPath
-            val isUnauthenticatedRoute = path.contains("/v1/auth/sign-in") ||
+            val isUnauthenticatedRoute = path.contains("/v1/health") ||
+                path.contains("/v1/auth/sign-in") ||
                 path.contains("/v1/auth/refresh") ||
                 path.contains("/v1/pairing-sessions/")
 
@@ -217,7 +272,7 @@ object NetworkModule {
 
     /**
      * Thread-safe OkHttp Authenticator that refreshes expired access tokens once on HTTP 401.
-     * Clears stored tokens and notifies [onSessionExpired] if refresh fails.
+     * For single-deviceToken backends (where refreshToken is blank), clears local session cleanly.
      */
     class TokenRefreshAuthenticator(
         private val tokenStore: TokenStore,
@@ -241,6 +296,13 @@ object NetworkModule {
 
             synchronized(refreshLock) {
                 val currentSession = tokenStore.getSession() ?: return null
+                if (currentSession.refreshToken.isBlank()) {
+                    RedactingLogger.w(TAG, "Device token rejected with 401; clearing local pairing state")
+                    tokenStore.clearSession()
+                    onSessionExpired()
+                    return null
+                }
+
                 val currentHeader = "Bearer ${currentSession.accessToken}"
 
                 // Another concurrent request already refreshed the token.

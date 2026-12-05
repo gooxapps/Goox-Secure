@@ -1,6 +1,156 @@
 package com.example.data.api
 
+import com.squareup.moshi.FromJson
 import com.squareup.moshi.JsonClass
+import com.squareup.moshi.JsonReader
+import com.squareup.moshi.ToJson
+
+internal fun JsonReader.nextFlexibleString(): String? {
+    return when (peek()) {
+        JsonReader.Token.STRING -> nextString()
+        JsonReader.Token.NUMBER -> nextString()
+        JsonReader.Token.BOOLEAN -> nextBoolean().toString()
+        JsonReader.Token.NULL -> {
+            nextNull<Unit>()
+            null
+        }
+        else -> {
+            skipValue()
+            null
+        }
+    }
+}
+
+class PairingClaimResponseJsonAdapter {
+    @FromJson
+    fun fromJson(reader: JsonReader): PairingClaimResponse {
+        var success: Boolean? = null
+        var deviceId: String? = null
+        var deviceToken: String? = null
+        var pairingSessionId: String? = null
+        var claimConfirmationToken: String? = null
+        var accountId: String? = null
+        var accountEmail: String? = null
+        var accountName: String? = null
+        var deviceName: String? = null
+        var organizationId: String? = null
+        var organizationName: String? = null
+        var expiresAtEpochMs: Long? = null
+        var message: String? = null
+        var error: String? = null
+
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "success" -> success = if (reader.peek() == JsonReader.Token.NULL) reader.nextNull() else reader.nextBoolean()
+                "deviceId" -> deviceId = reader.nextFlexibleString()
+                "deviceToken" -> deviceToken = reader.nextFlexibleString()
+                "pairingSessionId" -> pairingSessionId = reader.nextFlexibleString()
+                "claimConfirmationToken" -> claimConfirmationToken = reader.nextFlexibleString()
+                "accountId" -> accountId = reader.nextFlexibleString()
+                "accountEmail" -> accountEmail = reader.nextFlexibleString()
+                "accountName" -> accountName = reader.nextFlexibleString()
+                "deviceName" -> deviceName = reader.nextFlexibleString()
+                "organizationId" -> organizationId = reader.nextFlexibleString()
+                "organizationName" -> organizationName = reader.nextFlexibleString()
+                "expiresAtEpochMs" -> expiresAtEpochMs = if (reader.peek() == JsonReader.Token.NULL) reader.nextNull() else reader.nextLong()
+                "message" -> message = reader.nextFlexibleString()
+                "error" -> error = reader.nextFlexibleString()
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return PairingClaimResponse(
+            success = success,
+            deviceId = deviceId,
+            deviceToken = deviceToken,
+            pairingSessionId = pairingSessionId,
+            claimConfirmationToken = claimConfirmationToken,
+            accountId = accountId,
+            accountEmail = accountEmail,
+            accountName = accountName,
+            deviceName = deviceName,
+            organizationId = organizationId,
+            organizationName = organizationName,
+            expiresAtEpochMs = expiresAtEpochMs,
+            message = message,
+            error = error,
+        )
+    }
+
+    @ToJson
+    fun toJson(value: PairingClaimResponse): Map<String, Any?> = mapOf(
+        "success" to value.success,
+        "deviceId" to value.deviceId,
+        "deviceToken" to value.deviceToken,
+    )
+}
+
+class BackendCommandItemDtoJsonAdapter {
+    @FromJson
+    fun fromJson(reader: JsonReader): BackendCommandItemDto {
+        var id = ""
+        var type = ""
+        var deviceId: String? = null
+        var accountId: String? = null
+        var organizationId: String? = null
+        val parameters = mutableMapOf<String, String>()
+        var issuedAtEpochMs: Long? = null
+        var expiresAtEpochMs: Long? = null
+
+        reader.beginObject()
+        while (reader.hasNext()) {
+            when (reader.nextName()) {
+                "id" -> id = reader.nextFlexibleString().orEmpty()
+                "type" -> type = reader.nextFlexibleString().orEmpty()
+                "deviceId" -> deviceId = reader.nextFlexibleString()
+                "accountId" -> accountId = reader.nextFlexibleString()
+                "organizationId" -> organizationId = reader.nextFlexibleString()
+                "parameters" -> {
+                    if (reader.peek() == JsonReader.Token.NULL) {
+                        reader.nextNull<Unit>()
+                    } else {
+                        reader.beginObject()
+                        while (reader.hasNext()) {
+                            val k = reader.nextName()
+                            val v = reader.nextFlexibleString().orEmpty()
+                            parameters[k] = v
+                        }
+                        reader.endObject()
+                    }
+                }
+                "issuedAtEpochMs" -> issuedAtEpochMs = if (reader.peek() == JsonReader.Token.NULL) reader.nextNull() else reader.nextLong()
+                "expiresAtEpochMs" -> expiresAtEpochMs = if (reader.peek() == JsonReader.Token.NULL) reader.nextNull() else reader.nextLong()
+                else -> reader.skipValue()
+            }
+        }
+        reader.endObject()
+        return BackendCommandItemDto(
+            id = id,
+            type = type,
+            deviceId = deviceId,
+            accountId = accountId,
+            organizationId = organizationId,
+            parameters = parameters,
+            issuedAtEpochMs = issuedAtEpochMs,
+            expiresAtEpochMs = expiresAtEpochMs,
+        )
+    }
+
+    @ToJson
+    fun toJson(value: BackendCommandItemDto): Map<String, Any?> = mapOf(
+        "id" to value.id,
+        "type" to value.type,
+    )
+}
+
+// --- Health ---
+
+@JsonClass(generateAdapter = true)
+data class HealthCheckResponse(
+    val ok: Boolean = false,
+    val service: String? = null,
+)
 
 // --- Auth ---
 
@@ -46,21 +196,31 @@ data class DeviceMetadataDto(
 
 @JsonClass(generateAdapter = true)
 data class PairingClaimRequest(
-    val oneTimeCode: String,
-    val deviceMetadata: DeviceMetadataDto,
+    val code: String,
+    val deviceModel: String,
+    val androidVersion: String,
+    val appVersion: String,
+    val deviceName: String,
+    val consentedCategories: List<String>,
+    val managementMode: String = "PERSONAL_COMPANION",
+    val enterpriseRole: String = "UNENROLLED",
 )
 
-@JsonClass(generateAdapter = true)
 data class PairingClaimResponse(
-    val pairingSessionId: String,
-    val claimConfirmationToken: String,
-    val accountId: String,
-    val accountEmail: String,
-    val accountName: String,
-    val deviceName: String,
+    val success: Boolean? = null,
+    val deviceId: String? = null,
+    val deviceToken: String? = null,
+    val pairingSessionId: String? = null,
+    val claimConfirmationToken: String? = null,
+    val accountId: String? = null,
+    val accountEmail: String? = null,
+    val accountName: String? = null,
+    val deviceName: String? = null,
     val organizationId: String? = null,
     val organizationName: String? = null,
-    val expiresAtEpochMs: Long,
+    val expiresAtEpochMs: Long? = null,
+    val message: String? = null,
+    val error: String? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -156,7 +316,7 @@ data class EnterprisePolicyDto(
     val updatedAtEpochMs: Long = 0L,
 )
 
-// --- Telemetry ---
+// --- Telemetry (Local Queue Models & Backend Event Contract) ---
 
 @JsonClass(generateAdapter = true)
 data class DeviceHealthDto(
@@ -166,6 +326,9 @@ data class DeviceHealthDto(
     val deviceModel: String,
     val appVersion: String,
     val networkConnected: Boolean,
+    val networkType: String = "Unknown",
+    val storageUsage: String = "Unavailable",
+    val ramUsage: String = "Unavailable",
 )
 
 @JsonClass(generateAdapter = true)
@@ -200,12 +363,29 @@ data class TelemetrySampleDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class TelemetryEventRequest(
+    val type: String,
+    val payload: Map<String, Any>,
+)
+
+@JsonClass(generateAdapter = true)
 data class TelemetryBatchRequest(
     val deviceId: String,
     val samples: List<TelemetrySampleDto>,
 )
 
 // --- Commands ---
+
+data class BackendCommandItemDto(
+    val id: String,
+    val type: String,
+    val deviceId: String? = null,
+    val accountId: String? = null,
+    val organizationId: String? = null,
+    val parameters: Map<String, String> = emptyMap(),
+    val issuedAtEpochMs: Long? = null,
+    val expiresAtEpochMs: Long? = null,
+)
 
 @JsonClass(generateAdapter = true)
 data class RemoteCommandDto(
@@ -227,14 +407,16 @@ data class PendingCommandsResponse(
 @JsonClass(generateAdapter = true)
 data class CommandAckRequest(
     val status: String,
-    val message: String,
-    val completedAtEpochMs: Long,
+    val result: String,
+    val message: String = result,
+    val completedAtEpochMs: Long = System.currentTimeMillis(),
 )
 
 @JsonClass(generateAdapter = true)
 data class CommandAckResponse(
-    val commandId: String,
-    val acknowledged: Boolean,
+    val commandId: String? = null,
+    val acknowledged: Boolean? = null,
+    val success: Boolean? = null,
 )
 
 // --- Audit Events ---
@@ -258,6 +440,7 @@ data class AuditEventBatchRequest(
 @JsonClass(generateAdapter = true)
 data class ApiErrorResponse(
     val code: String? = null,
+    val error: String? = null,
     val message: String? = null,
 )
 

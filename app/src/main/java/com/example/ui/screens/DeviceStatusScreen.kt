@@ -313,8 +313,26 @@ fun DeviceStatusScreen(
                 subtitle = if (state.consentState.appInventoryEnabled) {
                     "${state.visibleApps.size} launcher apps visible"
                 } else {
-                    session?.deviceId?.take(14) ?: ""
+                    "ID: ${session?.deviceId?.take(14) ?: "--"}"
                 },
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            MetricCard(
+                label = stringResource(R.string.status_network_label),
+                value = health?.networkType ?: "--",
+                subtitle = state.apiBaseUrl,
+                modifier = Modifier.weight(1f),
+            )
+            MetricCard(
+                label = stringResource(R.string.status_storage_ram_label),
+                value = health?.storageUsage ?: "--",
+                subtitle = "RAM: ${health?.ramUsage ?: "--"}",
                 modifier = Modifier.weight(1f),
             )
         }

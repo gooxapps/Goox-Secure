@@ -10,9 +10,18 @@ import retrofit2.http.Path
 
 interface GooxApiService {
 
-    // Unauthenticated endpoints (sign-in, pairing claim/confirm, token refresh)
+    // Server connectivity probe
+    @GET("v1/health")
+    suspend fun checkHealth(): Response<HealthCheckResponse>
+
+    // Unauthenticated pairing endpoints (use short-lived pairing code / QR payload)
     @POST("v1/auth/sign-in")
     suspend fun signIn(@Body request: SignInRequest): Response<PairingClaimResponse>
+
+    @POST("v1/pairing-sessions/claim")
+    suspend fun claimManualPairingCode(
+        @Body request: PairingClaimRequest,
+    ): Response<PairingClaimResponse>
 
     @POST("v1/pairing-sessions/{id}/claim")
     suspend fun claimPairingSession(
@@ -29,7 +38,7 @@ interface GooxApiService {
     @POST("v1/auth/refresh")
     fun refreshTokenSync(@Body request: RefreshTokenRequest): Call<AuthTokenResponse>
 
-    // Authenticated endpoints (require Authorization: Bearer <token> & server ownership checks)
+    // Authenticated endpoints (require Authorization: Bearer <deviceToken>)
     @POST("v1/auth/logout")
     suspend fun revokeSession(@Body request: RevokeSessionRequest): Response<Unit>
 
@@ -54,17 +63,17 @@ interface GooxApiService {
     ): Response<EnterprisePolicyDto>
 
     @POST("v1/devices/{deviceId}/telemetry")
-    suspend fun uploadTelemetry(
+    suspend fun uploadTelemetryEvent(
         @Path("deviceId") deviceId: String,
-        @Body request: TelemetryBatchRequest,
+        @Body request: TelemetryEventRequest,
     ): Response<Unit>
 
-    @GET("v1/devices/{deviceId}/commands/pending")
+    @GET("v1/devices/{deviceId}/commands")
     suspend fun getPendingCommands(
         @Path("deviceId") deviceId: String,
-    ): Response<PendingCommandsResponse>
+    ): Response<List<BackendCommandItemDto>>
 
-    @POST("v1/devices/{deviceId}/commands/{commandId}/ack")
+    @POST("v1/devices/{deviceId}/commands/{commandId}/acknowledge")
     suspend fun acknowledgeCommand(
         @Path("deviceId") deviceId: String,
         @Path("commandId") commandId: String,

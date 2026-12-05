@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import com.example.config.AppConfig
 import com.example.data.api.ApiResult
 import com.example.data.api.AuditEventBatchRequest
@@ -17,9 +18,10 @@ import com.example.data.api.NetworkModule
 import com.example.data.api.PairingClaimRequest
 import com.example.data.api.PairingConfirmRequest
 import com.example.data.api.PushTokenRequest
+import com.example.data.api.RemoteCommandDto
 import com.example.data.api.RevokeSessionRequest
 import com.example.data.api.SignInRequest
-import com.example.data.api.TelemetryBatchRequest
+import com.example.data.api.TelemetryEventRequest
 import com.example.data.api.UnlinkDeviceRequest
 import com.example.data.local.EncryptedOfflineQueue
 import com.example.data.local.StoredAppPreferences
@@ -74,8 +76,16 @@ sealed interface OperationFeedback {
     data class Error(val message: String) : OperationFeedback
 }
 
+data class ConnectionTestResult(
+    val isSuccess: Boolean,
+    val message: String,
+    val checkedUrl: String,
+)
+
 interface CompanionRepository {
     val appConfig: AppConfig
+    val serverUrlFlow: StateFlow<String>
+    val connectionTestFeedbackFlow: StateFlow<ConnectionTestResult?>
     val preferencesFlow: Flow<StoredAppPreferences>
     val pendingQueueCount: Flow<Int>
     val sessionFlow: StateFlow<SessionCredentials?>
@@ -93,7 +103,10 @@ interface CompanionRepository {
     fun hasFineLocationPermission(): Boolean
     fun hasAnyLocationPermission(): Boolean
     fun hasNotificationPermission(): Boolean
+    fun hasCameraPermission(): Boolean
 
+    suspend fun updateServerUrl(rawUrl: String): OperationFeedback
+    suspend fun testServerConnection(rawUrl: String): OperationFeedback
     suspend fun selectManagementMode(mode: ManagementMode)
     suspend fun recordOnboardingStep(stepName: String, accepted: Boolean)
     suspend fun acceptDisclosure()
@@ -141,6 +154,13 @@ class DefaultCompanionRepository(
     private val workScheduler: SyncWorkScheduler,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : CompanionRepository {
+
+    private val _serverUrlFlow = MutableStateFlow(preferencesStore.getServerUrlSync(appConfig.apiBaseUrl))
+    override val serverUrlFlow: StateFlow<String> = _serverUrlFlow.asStateFlow()
+
+    private val _connectionTestFeedbackFlow = MutableStateFlow<ConnectionTestResult?>(null)
+    override val connectionTestFeedbackFlow: StateFlow<ConnectionTestResult?> =
+        _connectionTestFeedbackFlow.asStateFlow()
 
     private val _sessionFlow = MutableStateFlow(tokenStore.getSession())
     override val sessionFlow: StateFlow<SessionCredentials?> = _sessionFlow.asStateFlow()
@@ -226,6 +246,7 @@ class DefaultCompanionRepository(
     override fun hasFineLocationPermission(): Boolean = telemetryCollector.hasFineLocationPermission()
     override fun hasAnyLocationPermission(): Boolean = telemetryCollector.hasAnyLocationPermission()
     override fun hasNotificationPermission(): Boolean = telemetryCollector.hasNotificationPermission()
+    override fun hasCameraPermission(): Boolean = telemetryCollector.hasCameraPermission()
 
     override suspend fun selectManagementMode(mode: ManagementMode) {
         preferencesStore.setManagementMode(mode)
@@ -242,6 +263,72 @@ class DefaultCompanionRepository(
             AuditEventType.ONBOARDING_STEP_COMPLETED,
             "Onboarding step '$stepName' $decision.",
         )
+    }
+
+    override suspend fun updateServerUrl(rawUrl: String): OperationFeedback {
+        if (!AppConfig.isValidServerUrl(rawUrl, allowHttp = true)) {
+            return OperationFeedback.Error(
+                "Enter a valid Server URL starting with https:// or http:// (for example https://your-api.run.app or http://192.168.1.25:3000).",
+            )
+        }
+        val normalized = AppConfig.normalizeBaseUrl(rawUrl)
+        preferencesStore.setCustomServerUrl(normalized)
+        _serverUrlFlow.value = normalized
+        _connectionTestFeedbackFlow.value = null
+        return OperationFeedback.Info("Server URL saved: $normalized")
+    }
+
+    override suspend fun testServerConnection(rawUrl: String): OperationFeedback {
+        val urlToTest = rawUrl.ifBlank { _serverUrlFlow.value }
+        val saveResult = updateServerUrl(urlToTest)
+        if (saveResult is OperationFeedback.Error) {
+            _connectionTestFeedbackFlow.value = ConnectionTestResult(
+                isSuccess = false,
+                message = saveResult.message,
+                checkedUrl = urlToTest.trim(),
+            )
+            return saveResult
+        }
+
+        val currentUrl = _serverUrlFlow.value
+        val result = NetworkModule.executeApiCall(moshi = moshi, maxAttempts = 1) {
+            apiService.checkHealth()
+        }
+        return when (result) {
+            is ApiResult.Success -> {
+                val dto = result.data
+                if (dto.ok) {
+                    val serviceLabel = dto.service?.takeIf { it.isNotBlank() } ?: "goox-secure-api"
+                    val msg = "Connected: $serviceLabel (HTTP 200)"
+                    _connectionTestFeedbackFlow.value = ConnectionTestResult(true, msg, currentUrl)
+                    OperationFeedback.Info(msg)
+                } else {
+                    val msg = "Reached /v1/health on $currentUrl, but server reported ok=false."
+                    _connectionTestFeedbackFlow.value = ConnectionTestResult(false, msg, currentUrl)
+                    OperationFeedback.Error(msg)
+                }
+            }
+            is ApiResult.HttpError -> {
+                val msg = "Health check failed (HTTP ${result.statusCode}): ${result.message}"
+                _connectionTestFeedbackFlow.value = ConnectionTestResult(false, msg, currentUrl)
+                OperationFeedback.Error(msg)
+            }
+            is ApiResult.NetworkError -> {
+                val msg = result.message
+                _connectionTestFeedbackFlow.value = ConnectionTestResult(false, msg, currentUrl)
+                OperationFeedback.Error(msg)
+            }
+            is ApiResult.Unauthorized -> {
+                val msg = result.message
+                _connectionTestFeedbackFlow.value = ConnectionTestResult(false, msg, currentUrl)
+                OperationFeedback.Error(msg)
+            }
+            is ApiResult.ValidationError -> {
+                val msg = "Unexpected response from /v1/health: ${result.message}"
+                _connectionTestFeedbackFlow.value = ConnectionTestResult(false, msg, currentUrl)
+                OperationFeedback.Error(msg)
+            }
+        }
     }
 
     override suspend fun acceptDisclosure() {
@@ -263,37 +350,90 @@ class DefaultCompanionRepository(
         val prefs = preferencesStore.preferencesFlow.first()
         val role = enterpriseController.detectEnterpriseRole()
         val metadata = telemetryCollector.buildDeviceMetadata(deviceName, prefs.managementMode, role)
+        val combinedModel = if (metadata.model.startsWith(metadata.manufacturer, ignoreCase = true)) {
+            metadata.model
+        } else {
+            "${metadata.manufacturer} ${metadata.model}".trim()
+        }
+        val consentedCategories = prefs.consentState.normalized().backendConsentedCategories()
+        val claimRequest = PairingClaimRequest(
+            code = parsed.oneTimeCode,
+            deviceModel = combinedModel,
+            androidVersion = Build.VERSION.RELEASE ?: metadata.androidVersion,
+            appVersion = appConfig.appVersionName,
+            deviceName = metadata.deviceName,
+            consentedCategories = consentedCategories,
+            managementMode = prefs.managementMode.name,
+            enterpriseRole = role.name,
+        )
+
         val result = NetworkModule.executeApiCall(moshi = moshi, maxAttempts = 2) {
-            apiService.claimPairingSession(
-                pairingSessionId = parsed.sessionId,
-                request = PairingClaimRequest(
-                    oneTimeCode = parsed.oneTimeCode,
-                    deviceMetadata = metadata,
-                ),
-            )
+            if (parsed.hasExplicitSessionId) {
+                apiService.claimPairingSession(
+                    pairingSessionId = parsed.sessionId,
+                    request = claimRequest,
+                )
+            } else {
+                apiService.claimManualPairingCode(claimRequest)
+            }
         }
 
         return when (result) {
             is ApiResult.Success -> {
                 val dto = result.data
-                if (dto.accountEmail.isBlank() || dto.claimConfirmationToken.isBlank()) {
+                if (dto.success == false) {
+                    return ApiResult.ValidationError(dto.message ?: dto.error ?: "Pairing code was rejected by server.")
+                }
+                val directDeviceId = dto.deviceId?.takeIf { it.isNotBlank() }
+                val directDeviceToken = dto.deviceToken?.takeIf { it.isNotBlank() }
+                if (directDeviceId != null && directDeviceToken != null) {
+                    val resolvedSessionId = dto.pairingSessionId?.takeIf { it.isNotBlank() } ?: parsed.sessionId
+                    recordAuditEvent(
+                        AuditEventType.PAIR_CLAIMED,
+                        "Claimed pairing session $resolvedSessionId for deviceId=$directDeviceId awaiting explicit confirmation.",
+                    )
+                    return ApiResult.Success(
+                        PendingLinkConfirmation(
+                            pairingSessionId = resolvedSessionId,
+                            claimConfirmationToken = dto.claimConfirmationToken.orEmpty(),
+                            accountId = dto.accountId?.takeIf { it.isNotBlank() } ?: "goox-account",
+                            accountEmail = dto.accountEmail?.takeIf { it.isNotBlank() } ?: _serverUrlFlow.value,
+                            accountName = dto.accountName?.takeIf { it.isNotBlank() } ?: "GOOX Secure Dashboard",
+                            deviceName = dto.deviceName?.takeIf { it.isNotBlank() } ?: metadata.deviceName,
+                            organizationId = dto.organizationId,
+                            organizationName = dto.organizationName,
+                            expiresAtEpochMs = dto.expiresAtEpochMs ?: (clock() + 300_000L),
+                            directDeviceId = directDeviceId,
+                            directDeviceToken = directDeviceToken,
+                            serverUrl = _serverUrlFlow.value,
+                            consentedCategories = consentedCategories,
+                        ),
+                    )
+                }
+
+                val sessionId = dto.pairingSessionId.orEmpty()
+                val confirmToken = dto.claimConfirmationToken.orEmpty()
+                val accountEmail = dto.accountEmail.orEmpty()
+                if (accountEmail.isBlank() || confirmToken.isBlank() || sessionId.isBlank()) {
                     return ApiResult.ValidationError("Server returned an incomplete pairing response.")
                 }
                 recordAuditEvent(
                     AuditEventType.PAIR_CLAIMED,
-                    "Claimed pairing session ${dto.pairingSessionId} awaiting explicit confirmation.",
+                    "Claimed pairing session $sessionId awaiting explicit confirmation.",
                 )
                 ApiResult.Success(
                     PendingLinkConfirmation(
-                        pairingSessionId = dto.pairingSessionId,
-                        claimConfirmationToken = dto.claimConfirmationToken,
-                        accountId = dto.accountId,
-                        accountEmail = dto.accountEmail,
-                        accountName = dto.accountName.ifBlank { dto.accountEmail },
-                        deviceName = dto.deviceName.ifBlank { metadata.deviceName },
+                        pairingSessionId = sessionId,
+                        claimConfirmationToken = confirmToken,
+                        accountId = dto.accountId.orEmpty(),
+                        accountEmail = accountEmail,
+                        accountName = dto.accountName?.ifBlank { accountEmail } ?: accountEmail,
+                        deviceName = dto.deviceName?.ifBlank { metadata.deviceName } ?: metadata.deviceName,
                         organizationId = dto.organizationId,
                         organizationName = dto.organizationName,
-                        expiresAtEpochMs = dto.expiresAtEpochMs,
+                        expiresAtEpochMs = dto.expiresAtEpochMs ?: (clock() + 300_000L),
+                        serverUrl = _serverUrlFlow.value,
+                        consentedCategories = consentedCategories,
                     ),
                 )
             }
@@ -317,6 +457,7 @@ class DefaultCompanionRepository(
         val prefs = preferencesStore.preferencesFlow.first()
         val role = enterpriseController.detectEnterpriseRole()
         val metadata = telemetryCollector.buildDeviceMetadata(deviceName, prefs.managementMode, role)
+        val consentedCategories = prefs.consentState.normalized().backendConsentedCategories()
         val result = NetworkModule.executeApiCall(moshi = moshi, maxAttempts = 1) {
             apiService.signIn(
                 SignInRequest(
@@ -330,21 +471,29 @@ class DefaultCompanionRepository(
         return when (result) {
             is ApiResult.Success -> {
                 val dto = result.data
+                val directDeviceId = dto.deviceId?.takeIf { it.isNotBlank() }
+                val directDeviceToken = dto.deviceToken?.takeIf { it.isNotBlank() }
+                val accountEmail = dto.accountEmail?.ifBlank { email.trim() } ?: email.trim()
+                val sessionId = dto.pairingSessionId?.takeIf { it.isNotBlank() } ?: "signin-${clock()}"
                 recordAuditEvent(
                     AuditEventType.PAIR_CLAIMED,
                     "Authenticated sign-in session awaiting explicit device link confirmation.",
                 )
                 ApiResult.Success(
                     PendingLinkConfirmation(
-                        pairingSessionId = dto.pairingSessionId,
-                        claimConfirmationToken = dto.claimConfirmationToken,
-                        accountId = dto.accountId,
-                        accountEmail = dto.accountEmail,
-                        accountName = dto.accountName.ifBlank { dto.accountEmail },
-                        deviceName = dto.deviceName.ifBlank { metadata.deviceName },
+                        pairingSessionId = sessionId,
+                        claimConfirmationToken = dto.claimConfirmationToken.orEmpty(),
+                        accountId = dto.accountId.orEmpty(),
+                        accountEmail = accountEmail,
+                        accountName = dto.accountName?.ifBlank { accountEmail } ?: accountEmail,
+                        deviceName = dto.deviceName?.ifBlank { metadata.deviceName } ?: metadata.deviceName,
                         organizationId = dto.organizationId,
                         organizationName = dto.organizationName,
-                        expiresAtEpochMs = dto.expiresAtEpochMs,
+                        expiresAtEpochMs = dto.expiresAtEpochMs ?: (clock() + 300_000L),
+                        directDeviceId = directDeviceId,
+                        directDeviceToken = directDeviceToken,
+                        serverUrl = _serverUrlFlow.value,
+                        consentedCategories = consentedCategories,
                     ),
                 )
             }
@@ -363,6 +512,26 @@ class DefaultCompanionRepository(
         }
 
         val prefs = preferencesStore.preferencesFlow.first()
+
+        // Direct token response from POST /v1/pairing-sessions/claim or /v1/pairing-sessions/{id}/claim
+        if (!pending.directDeviceId.isNullOrBlank() && !pending.directDeviceToken.isNullOrBlank()) {
+            val now = clock()
+            val credentials = SessionCredentials(
+                accessToken = pending.directDeviceToken,
+                refreshToken = "",
+                accessTokenExpiresAtEpochMs = Long.MAX_VALUE,
+                deviceId = pending.directDeviceId,
+                accountId = pending.accountId,
+                accountEmail = pending.accountEmail,
+                accountName = pending.accountName,
+                deviceName = pending.deviceName,
+                organizationId = pending.organizationId,
+                organizationName = pending.organizationName,
+                linkedAtEpochMs = now,
+            )
+            return finalizeConfirmedSession(credentials, prefs)
+        }
+
         val result = NetworkModule.executeApiCall(moshi = moshi, maxAttempts = 2) {
             apiService.confirmPairingSession(
                 pairingSessionId = pending.pairingSessionId,
@@ -394,31 +563,38 @@ class DefaultCompanionRepository(
                     organizationName = dto.organizationName ?: pending.organizationName,
                     linkedAtEpochMs = now,
                 )
-                tokenStore.saveSession(credentials)
-                _sessionFlow.value = credentials
-                _connectionStateFlow.value = ConnectionState.ONLINE
-                if (!credentials.organizationName.isNullOrBlank() || !credentials.organizationId.isNullOrBlank()) {
-                    preferencesStore.saveEnterprisePolicyState(
-                        prefs.enterprisePolicyState.copy(
-                            organizationId = credentials.organizationId,
-                            organizationName = credentials.organizationName.orEmpty(),
-                        ),
-                    )
-                }
-                recordAuditEvent(
-                    AuditEventType.PAIR_CONFIRMED,
-                    "Explicitly confirmed link for device ${credentials.deviceName} in ${prefs.managementMode.displayName}.",
-                )
-                workScheduler.schedulePeriodicSync()
-                captureAndQueuePermittedTelemetry(includeLocation = false)
-                workScheduler.enqueueImmediateSync()
-                ApiResult.Success(credentials)
+                finalizeConfirmedSession(credentials, prefs)
             }
             is ApiResult.HttpError -> result
             is ApiResult.NetworkError -> result
             is ApiResult.Unauthorized -> result
             is ApiResult.ValidationError -> result
         }
+    }
+
+    private suspend fun finalizeConfirmedSession(
+        credentials: SessionCredentials,
+        prefs: StoredAppPreferences,
+    ): ApiResult<SessionCredentials> {
+        tokenStore.saveSession(credentials)
+        _sessionFlow.value = credentials
+        _connectionStateFlow.value = ConnectionState.ONLINE
+        if (!credentials.organizationName.isNullOrBlank() || !credentials.organizationId.isNullOrBlank()) {
+            preferencesStore.saveEnterprisePolicyState(
+                prefs.enterprisePolicyState.copy(
+                    organizationId = credentials.organizationId,
+                    organizationName = credentials.organizationName.orEmpty(),
+                ),
+            )
+        }
+        recordAuditEvent(
+            AuditEventType.PAIR_CONFIRMED,
+            "Explicitly confirmed link for device ${credentials.deviceName} (ID: ${credentials.deviceId}) in ${prefs.managementMode.displayName}.",
+        )
+        workScheduler.schedulePeriodicSync()
+        captureAndQueuePermittedTelemetry(includeLocation = prefs.consentState.locationEnabled)
+        workScheduler.enqueueImmediateSync()
+        return ApiResult.Success(credentials)
     }
 
     override suspend fun updateConsents(transform: (ConsentState) -> ConsentState): OperationFeedback {
@@ -461,6 +637,20 @@ class DefaultCompanionRepository(
 
         return when (syncResult) {
             is ApiResult.Success -> OperationFeedback.Info("Consent settings synced with GOOX Secure.")
+            is ApiResult.HttpError -> {
+                if (syncResult.statusCode == 403 &&
+                    syncResult.errorCode.equals("DEVICE_REVOKED", ignoreCase = true)
+                ) {
+                    handleDeviceRevoked()
+                    OperationFeedback.Error("Device link was revoked from dashboard. Re-pair to continue.")
+                } else if (syncResult.statusCode == 404 || syncResult.statusCode == 405) {
+                    OperationFeedback.Info("Consent preferences updated locally.")
+                } else {
+                    _connectionStateFlow.value = if (updated.collectionPaused) ConnectionState.PAUSED else ConnectionState.OFFLINE
+                    workScheduler.enqueueImmediateSync()
+                    OperationFeedback.Info("Consent saved locally. Will sync when connection is restored.")
+                }
+            }
             is ApiResult.Unauthorized -> {
                 handleSessionExpiredFromInterceptor()
                 OperationFeedback.Error("Session expired. Re-link this device to sync consent changes.")
@@ -588,7 +778,7 @@ class DefaultCompanionRepository(
             capturedAtEpochMs = clock(),
         ) ?: return false
         offlineQueue.enqueueTelemetry(sample)
-        workScheduler.enqueueImmediateSync()
+        flushOfflineQueues()
         return true
     }
 
@@ -607,31 +797,69 @@ class DefaultCompanionRepository(
 
         if (!paused) {
             val batch = offlineQueue.peekTelemetryBatch(limit = 25)
-            if (batch.isNotEmpty()) {
-                val uploadResult = NetworkModule.executeApiCall(moshi = moshi, maxAttempts = 2) {
-                    apiService.uploadTelemetry(
-                        deviceId = session.deviceId,
-                        request = TelemetryBatchRequest(
+            for (queued in batch) {
+                val sample = queued.sample
+                val events = buildList {
+                    sample.deviceHealth?.let { health ->
+                        add(
+                            TelemetryEventRequest(
+                                type = "HEALTH",
+                                payload = mapOf(
+                                    "batteryLevel" to health.batteryPercent,
+                                    "isCharging" to health.isCharging,
+                                    "networkType" to health.networkType,
+                                    "storageUsage" to health.storageUsage,
+                                    "ramUsage" to health.ramUsage,
+                                ),
+                            ),
+                        )
+                    }
+                    sample.location?.let { loc ->
+                        add(
+                            TelemetryEventRequest(
+                                type = "LOCATION",
+                                payload = mapOf(
+                                    "latitude" to loc.latitude,
+                                    "longitude" to loc.longitude,
+                                    "accuracyMeters" to loc.accuracyMeters,
+                                ),
+                            ),
+                        )
+                    }
+                }
+
+                for (event in events) {
+                    val uploadResult = NetworkModule.executeApiCall(moshi = moshi, maxAttempts = 2) {
+                        apiService.uploadTelemetryEvent(
                             deviceId = session.deviceId,
-                            samples = batch.map { it.sample },
-                        ),
-                    )
+                            request = event,
+                        )
+                    }
+                    when (uploadResult) {
+                        is ApiResult.Success -> hadAnySuccess = true
+                        is ApiResult.HttpError -> {
+                            if (uploadResult.statusCode == 403 &&
+                                uploadResult.errorCode.equals("DEVICE_REVOKED", ignoreCase = true)
+                            ) {
+                                handleDeviceRevoked()
+                                return SyncOutcome.AUTH_EXPIRED
+                            }
+                            offlineQueue.markTelemetryRetry(listOf(queued.rowId))
+                            _connectionStateFlow.value = ConnectionState.OFFLINE
+                            return SyncOutcome.RETRYABLE_FAILURE
+                        }
+                        is ApiResult.Unauthorized -> {
+                            handleSessionExpiredFromInterceptor()
+                            return SyncOutcome.AUTH_EXPIRED
+                        }
+                        else -> {
+                            offlineQueue.markTelemetryRetry(listOf(queued.rowId))
+                            _connectionStateFlow.value = ConnectionState.OFFLINE
+                            return SyncOutcome.RETRYABLE_FAILURE
+                        }
+                    }
                 }
-                when (uploadResult) {
-                    is ApiResult.Success -> {
-                        offlineQueue.removeTelemetry(batch.map { it.rowId })
-                        hadAnySuccess = true
-                    }
-                    is ApiResult.Unauthorized -> {
-                        handleSessionExpiredFromInterceptor()
-                        return SyncOutcome.AUTH_EXPIRED
-                    }
-                    else -> {
-                        offlineQueue.markTelemetryRetry(batch.map { it.rowId })
-                        _connectionStateFlow.value = ConnectionState.OFFLINE
-                        return SyncOutcome.RETRYABLE_FAILURE
-                    }
-                }
+                offlineQueue.removeTelemetry(listOf(queued.rowId))
             }
         }
 
@@ -650,6 +878,22 @@ class DefaultCompanionRepository(
                 is ApiResult.Success -> {
                     offlineQueue.removeAudits(auditBatch.map { it.rowId })
                     hadAnySuccess = true
+                }
+                is ApiResult.HttpError -> {
+                    if (auditResult.statusCode == 403 &&
+                        auditResult.errorCode.equals("DEVICE_REVOKED", ignoreCase = true)
+                    ) {
+                        handleDeviceRevoked()
+                        return SyncOutcome.AUTH_EXPIRED
+                    }
+                    if (auditResult.statusCode == 404 || auditResult.statusCode == 405) {
+                        // Optional endpoint not exposed on backend; keep local audit log and drop remote sync item.
+                        offlineQueue.removeAudits(auditBatch.map { it.rowId })
+                    } else {
+                        offlineQueue.markAuditRetry(auditBatch.map { it.rowId })
+                        _connectionStateFlow.value = if (paused) ConnectionState.PAUSED else ConnectionState.OFFLINE
+                        return SyncOutcome.RETRYABLE_FAILURE
+                    }
                 }
                 is ApiResult.Unauthorized -> {
                     handleSessionExpiredFromInterceptor()
@@ -684,7 +928,19 @@ class DefaultCompanionRepository(
 
         return when (result) {
             is ApiResult.Success -> {
-                val commands = result.data.commands
+                val now = clock()
+                val commands = result.data.map { item ->
+                    RemoteCommandDto(
+                        commandId = item.id,
+                        deviceId = item.deviceId?.takeIf { it.isNotBlank() } ?: session.deviceId,
+                        accountId = item.accountId?.takeIf { it.isNotBlank() } ?: session.accountId,
+                        organizationId = item.organizationId,
+                        commandType = item.type,
+                        parameters = item.parameters,
+                        issuedAtEpochMs = item.issuedAtEpochMs ?: now,
+                        expiresAtEpochMs = item.expiresAtEpochMs ?: (now + 300_000L),
+                    )
+                }
                 val handled: List<CommandHandlingResult> = commands.map { command ->
                     commandProcessor.processCommand(
                         command = command,
@@ -696,6 +952,16 @@ class DefaultCompanionRepository(
                 RedactingLogger.i(TAG, "Processed ${handled.size} pending command(s)")
                 preferencesStore.setLastSuccessfulSync(clock())
                 SyncOutcome.SUCCESS
+            }
+            is ApiResult.HttpError -> {
+                if (result.statusCode == 403 &&
+                    result.errorCode.equals("DEVICE_REVOKED", ignoreCase = true)
+                ) {
+                    handleDeviceRevoked()
+                    SyncOutcome.AUTH_EXPIRED
+                } else {
+                    SyncOutcome.RETRYABLE_FAILURE
+                }
             }
             is ApiResult.Unauthorized -> {
                 handleSessionExpiredFromInterceptor()
@@ -1015,6 +1281,21 @@ class DefaultCompanionRepository(
         _connectionStateFlow.value = ConnectionState.AUTH_REQUIRED
     }
 
+    private suspend fun handleDeviceRevoked() {
+        ContinuousLocationService.stop(context)
+        workScheduler.cancelAllWork()
+        tokenStore.clearSession()
+        offlineQueue.clearAll()
+        preferencesStore.resetDeviceStatePreservingDisclosure()
+        _sessionFlow.value = null
+        _visibleAppInventoryFlow.value = emptyList()
+        _connectionStateFlow.value = ConnectionState.AUTH_REQUIRED
+        recordAuditEventLocalOnly(
+            AuditEventType.SESSION_REVOKED,
+            "Device link was revoked by server (HTTP 403 DEVICE_REVOKED). Local pairing state cleared.",
+        )
+    }
+
     private suspend fun sendCommandAck(
         deviceId: String,
         commandId: String,
@@ -1022,6 +1303,13 @@ class DefaultCompanionRepository(
     ): Boolean {
         val result = NetworkModule.executeApiCall(moshi = moshi, maxAttempts = 2) {
             apiService.acknowledgeCommand(deviceId, commandId, ack)
+        }
+        if (result is ApiResult.HttpError &&
+            result.statusCode == 403 &&
+            result.errorCode.equals("DEVICE_REVOKED", ignoreCase = true)
+        ) {
+            handleDeviceRevoked()
+            return false
         }
         return result is ApiResult.Success
     }

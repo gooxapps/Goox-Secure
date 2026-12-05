@@ -19,15 +19,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.CheckCircleOutline
+import androidx.compose.material.icons.outlined.CloudQueue
 import androidx.compose.material.icons.outlined.Devices
 import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.Link
-import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.QrCode2
+import androidx.compose.material.icons.outlined.QrCodeScanner
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -41,6 +44,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,11 +68,18 @@ import com.example.ui.PairingAuthMode
 @Composable
 fun PairingScreen(
     state: CompanionUiState,
+    onServerUrlChanged: (String) -> Unit,
+    onTestConnection: () -> Unit,
     onSelectMode: (PairingAuthMode) -> Unit,
     onPairingCodeChanged: (String) -> Unit,
     onEmailChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
     onDeviceNameChanged: (String) -> Unit,
+    onRequestScanQr: () -> Unit,
+    onContinueCameraPermission: () -> Unit,
+    onDeclineCameraPermission: () -> Unit,
+    onQrCodeScanned: (String) -> Unit,
+    onDismissQrScanner: () -> Unit,
     onSubmitClaim: () -> Unit,
     onConfirmLink: () -> Unit,
     onCancelConfirm: () -> Unit,
@@ -143,6 +154,15 @@ fun PairingScreen(
                     onCancel = onCancelConfirm,
                 )
             } else {
+                // Editable Server URL & Health Probe Card
+                ServerUrlConfigurationCard(
+                    serverUrlInput = state.serverUrlInput,
+                    isTesting = state.isTestingConnection,
+                    testResult = state.connectionTestResult,
+                    onServerUrlChanged = onServerUrlChanged,
+                    onTestConnection = onTestConnection,
+                )
+
                 // Mode switch chips
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -200,11 +220,41 @@ fun PairingScreen(
                                 label = { Text(stringResource(R.string.pairing_code_label)) },
                                 placeholder = { Text(stringResource(R.string.pairing_code_hint)) },
                                 supportingText = { Text(stringResource(R.string.pairing_code_helper)) },
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = onRequestScanQr,
+                                        modifier = Modifier.testTag("pairing_code_scan_icon"),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.QrCodeScanner,
+                                            contentDescription = stringResource(R.string.pairing_scan_qr_button),
+                                        )
+                                    }
+                                },
                                 singleLine = true,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .testTag("pairing_code_input"),
                             )
+
+                            OutlinedButton(
+                                onClick = onRequestScanQr,
+                                enabled = !state.isPairingBusy,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .minimumInteractiveComponentSize()
+                                    .height(48.dp)
+                                    .testTag("scan_qr_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.QrCodeScanner,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(text = stringResource(R.string.pairing_scan_qr_button))
+                            }
                         } else {
                             OutlinedTextField(
                                 value = state.signInEmail,
@@ -300,40 +350,39 @@ fun PairingScreen(
                     }
                 }
             }
-
-            // Transparent API endpoint badge
-            Surface(
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Row(
-                    modifier = Modifier.padding(14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Lock,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Column {
-                        Text(
-                            text = stringResource(R.string.pairing_endpoint_label),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = state.apiBaseUrl,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                }
-            }
         }
+    }
+
+    if (state.showCameraRationaleDialog) {
+        AlertDialog(
+            onDismissRequest = onDeclineCameraPermission,
+            title = { Text(stringResource(R.string.pairing_camera_rationale_title)) },
+            text = { Text(stringResource(R.string.pairing_camera_rationale_body)) },
+            confirmButton = {
+                TextButton(
+                    onClick = onContinueCameraPermission,
+                    modifier = Modifier.testTag("camera_rationale_continue"),
+                ) {
+                    Text(stringResource(R.string.permission_rationale_continue))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDeclineCameraPermission,
+                    modifier = Modifier.testTag("camera_rationale_decline"),
+                ) {
+                    Text(stringResource(R.string.permission_rationale_decline))
+                }
+            },
+            modifier = Modifier.testTag("camera_rationale_dialog"),
+        )
+    }
+
+    if (state.showQrScanner) {
+        QrScannerDialog(
+            onQrCodeScanned = onQrCodeScanned,
+            onDismiss = onDismissQrScanner,
+        )
     }
 }
 
@@ -371,12 +420,28 @@ private fun ConfirmLinkCard(
                 label = stringResource(R.string.confirm_link_device_label),
                 value = pending.deviceName,
             )
+            if (!pending.directDeviceId.isNullOrBlank()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ConfirmDetailRow(
+                    label = stringResource(R.string.confirm_link_device_id_label),
+                    value = pending.directDeviceId,
+                    monospace = true,
+                )
+            }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             ConfirmDetailRow(
                 label = stringResource(R.string.confirm_link_session_label),
                 value = pending.pairingSessionId,
                 monospace = true,
             )
+            if (pending.consentedCategories.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                ConfirmDetailRow(
+                    label = stringResource(R.string.confirm_link_categories_label),
+                    value = pending.consentedCategories.joinToString(", "),
+                    monospace = true,
+                )
+            }
 
             if (error != null) {
                 ErrorBanner(
@@ -474,6 +539,110 @@ private fun ErrorBanner(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
+        }
+    }
+}
+
+@Composable
+private fun ServerUrlConfigurationCard(
+    serverUrlInput: String,
+    isTesting: Boolean,
+    testResult: com.example.data.repository.ConnectionTestResult?,
+    onServerUrlChanged: (String) -> Unit,
+    onTestConnection: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedTextField(
+                value = serverUrlInput,
+                onValueChange = onServerUrlChanged,
+                label = { Text(stringResource(R.string.pairing_endpoint_label)) },
+                placeholder = { Text(stringResource(R.string.pairing_server_url_placeholder)) },
+                supportingText = { Text(stringResource(R.string.pairing_server_url_helper)) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudQueue,
+                        contentDescription = null,
+                    )
+                },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("server_url_input"),
+            )
+
+            OutlinedButton(
+                onClick = onTestConnection,
+                enabled = !isTesting,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .height(48.dp)
+                    .testTag("test_connection_button"),
+            ) {
+                if (isTesting) {
+                    CircularProgressIndicator(
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text(stringResource(R.string.pairing_testing_connection))
+                } else {
+                    Text(stringResource(R.string.pairing_test_connection))
+                }
+            }
+
+            if (testResult != null) {
+                val container = if (testResult.isSuccess) {
+                    MaterialTheme.colorScheme.primaryContainer
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                }
+                val content = if (testResult.isSuccess) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onErrorContainer
+                }
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = container,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("connection_test_status"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(
+                            imageVector = if (testResult.isSuccess) {
+                                Icons.Outlined.CheckCircleOutline
+                            } else {
+                                Icons.Outlined.ErrorOutline
+                            },
+                            contentDescription = null,
+                            tint = content,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = testResult.message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = content,
+                        )
+                    }
+                }
+            }
         }
     }
 }

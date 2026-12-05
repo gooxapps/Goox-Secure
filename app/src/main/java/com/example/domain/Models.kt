@@ -167,6 +167,26 @@ data class ConsentState(
             if (securityEventsEnabled) add("Security Events")
         }
     }
+
+    fun backendConsentedCategories(): List<String> {
+        if (collectionPaused) return emptyList()
+        return buildList {
+            if (deviceHealthEnabled) {
+                add("BATTERY_TELEMETRY")
+                add("NETWORK_STATUS")
+                add("STORAGE_HEALTH")
+            }
+            if (securityEventsEnabled) {
+                add("SECURITY_ALERTS")
+            }
+            if (locationEnabled) {
+                add("LOCATION")
+            }
+            if (appInventoryEnabled) {
+                add("APP_INVENTORY")
+            }
+        }
+    }
 }
 
 data class EnterprisePolicyState(
@@ -193,6 +213,9 @@ data class DeviceHealthSnapshot(
     val appVersion: String,
     val isNetworkConnected: Boolean,
     val capturedAtEpochMs: Long,
+    val networkType: String = if (isNetworkConnected) "Connected" else "Offline",
+    val storageUsage: String = "Unavailable",
+    val ramUsage: String = "Unavailable",
 )
 
 data class LocationReading(
@@ -219,6 +242,10 @@ data class PendingLinkConfirmation(
     val organizationId: String? = null,
     val organizationName: String? = null,
     val expiresAtEpochMs: Long,
+    val directDeviceId: String? = null,
+    val directDeviceToken: String? = null,
+    val serverUrl: String? = null,
+    val consentedCategories: List<String> = emptyList(),
 )
 
 data class LocalAuditRecord(
@@ -232,28 +259,76 @@ sealed interface PairingInputResult {
     data class Valid(
         val sessionId: String,
         val oneTimeCode: String,
+        val hasExplicitSessionId: Boolean = false,
     ) : PairingInputResult
 
     data class Invalid(val reason: String) : PairingInputResult
 }
 
 object PairingValidation {
-    private val sessionIdRegex = Regex("^[A-Za-z0-9_-]{6,64}$")
+    private val sessionIdRegex = Regex("^[A-Za-z0-9_-]{1,64}$")
+    private val gooxUriSessionRegex = Regex("^[A-Za-z0-9_-]{6,64}$")
     private val shortCodeRegex = Regex("^[A-Za-z0-9-]{6,32}$")
     private val emailRegex = Regex("^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
 
     /**
-     * Parses either a direct short-lived code (e.g. "GOOX-4829-AF10") or a structured dashboard QR
-     * payload (e.g. "goox://pair?session=ps_abc123&code=4829AF10"). Never accepts arbitrary URLs
-     * as API host overrides.
+     * Parses:
+     * 1) JSON QR payload: {"pairingSessionId":"...","code":"GX-123-456","expiresAt":"..."}
+     * 2) Structured URI QR payload: goox://pair?session=ps_abc123&code=4829AF10
+     * 3) Manual code: GX-123-456, 123456, or GOOX-4829-AF10
+     * Never accepts arbitrary http/https URLs as API host overrides.
      */
     fun parsePairingInput(rawInput: String): PairingInputResult {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) {
-            return PairingInputResult.Invalid("Enter a pairing code or QR payload from your GOOX Secure dashboard.")
+            return PairingInputResult.Invalid("Enter a pairing code or scan the QR code from your GOOX Secure dashboard.")
         }
-        if (trimmed.length > 256) {
+        if (trimmed.length > 512) {
             return PairingInputResult.Invalid("Pairing input is too long.")
+        }
+
+        if (trimmed.startsWith("{")) {
+            val parsedFields = runCatching {
+                val buffer = okio.Buffer().writeUtf8(trimmed)
+                val reader = com.squareup.moshi.JsonReader.of(buffer)
+                val map = mutableMapOf<String, String>()
+                reader.beginObject()
+                while (reader.hasNext()) {
+                    val key = reader.nextName()
+                    val value = when (reader.peek()) {
+                        com.squareup.moshi.JsonReader.Token.STRING,
+                        com.squareup.moshi.JsonReader.Token.NUMBER -> reader.nextString()
+                        com.squareup.moshi.JsonReader.Token.BOOLEAN -> reader.nextBoolean().toString()
+                        com.squareup.moshi.JsonReader.Token.NULL -> {
+                            reader.nextNull<Unit>()
+                            ""
+                        }
+                        else -> {
+                            reader.skipValue()
+                            ""
+                        }
+                    }
+                    map[key] = value
+                }
+                reader.endObject()
+                map
+            }.getOrNull() ?: return PairingInputResult.Invalid("QR JSON payload could not be parsed.")
+
+            val session = parsedFields["pairingSessionId"]?.trim().orEmpty()
+            val code = parsedFields["code"]?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: parsedFields["oneTimeCode"]?.trim().orEmpty()
+            if (!sessionIdRegex.matches(session)) {
+                return PairingInputResult.Invalid("QR payload is missing a valid pairingSessionId.")
+            }
+            if (!shortCodeRegex.matches(code)) {
+                return PairingInputResult.Invalid("QR payload is missing a valid pairing code.")
+            }
+            return PairingInputResult.Valid(
+                sessionId = session,
+                oneTimeCode = code,
+                hasExplicitSessionId = true,
+            )
         }
 
         if (trimmed.startsWith("goox://pair?", ignoreCase = true)) {
@@ -266,27 +341,32 @@ object PairingValidation {
                 .toMap()
             val session = params["session"]?.trim().orEmpty()
             val code = params["code"]?.trim().orEmpty()
-            if (!sessionIdRegex.matches(session)) {
+            if (!gooxUriSessionRegex.matches(session)) {
                 return PairingInputResult.Invalid("QR payload is missing a valid pairing session ID.")
             }
             if (!shortCodeRegex.matches(code)) {
                 return PairingInputResult.Invalid("QR payload is missing a valid one-time pairing code.")
             }
-            return PairingInputResult.Valid(sessionId = session, oneTimeCode = code)
+            return PairingInputResult.Valid(
+                sessionId = session,
+                oneTimeCode = code,
+                hasExplicitSessionId = true,
+            )
         }
 
         if (trimmed.startsWith("http://", ignoreCase = true) || trimmed.startsWith("https://", ignoreCase = true)) {
-            return PairingInputResult.Invalid("Web URLs are not accepted here. Paste the one-time pairing code or goox://pair QR string.")
+            return PairingInputResult.Invalid("Web URLs are not accepted here. Enter the 6-digit code or scan the dashboard QR code.")
         }
 
         if (!shortCodeRegex.matches(trimmed)) {
-            return PairingInputResult.Invalid("Pairing code must be 6–32 alphanumeric or hyphen characters.")
+            return PairingInputResult.Invalid("Pairing code must be 6–32 alphanumeric or hyphen characters (e.g. GX-123-456 or 123456).")
         }
 
-        val normalizedSessionId = trimmed.uppercase()
+        val normalizedCode = trimmed.uppercase()
         return PairingInputResult.Valid(
-            sessionId = normalizedSessionId,
-            oneTimeCode = normalizedSessionId,
+            sessionId = normalizedCode,
+            oneTimeCode = normalizedCode,
+            hasExplicitSessionId = false,
         )
     }
 

@@ -20,6 +20,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
+    <!-- Optional camera permission requested strictly at runtime when user taps Scan QR Code for pairing; never records photos or videos -->
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-permission android:name="android.permission.CAMERA" />
+
     <!-- Scoped package visibility for optional launcher-visible app inventory (never uses QUERY_ALL_PACKAGES) -->
     <queries>
         <intent>

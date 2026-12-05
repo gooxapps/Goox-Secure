@@ -8,6 +8,7 @@ import com.example.config.AppConfig
 import com.example.data.api.ApiResult
 import com.example.data.local.StoredAppPreferences
 import com.example.data.repository.CompanionRepository
+import com.example.data.repository.ConnectionTestResult
 import com.example.data.repository.OperationFeedback
 import com.example.domain.ConnectionState
 import com.example.domain.ConsentState
@@ -76,11 +77,16 @@ data class CompanionUiState(
     val session: SessionCredentials? = null,
     val pendingLink: PendingLinkConfirmation? = null,
     val activeTab: CompanionTab = CompanionTab.STATUS,
+    val serverUrlInput: String = "",
+    val isTestingConnection: Boolean = false,
+    val connectionTestResult: ConnectionTestResult? = null,
     val pairingMode: PairingAuthMode = PairingAuthMode.CODE_OR_QR,
     val pairingCodeInput: String = "",
     val signInEmail: String = "",
     val signInPassword: String = "",
     val deviceNameInput: String = "",
+    val showQrScanner: Boolean = false,
+    val showCameraRationaleDialog: Boolean = false,
     val isPairingBusy: Boolean = false,
     val pairingError: String? = null,
     val consentState: ConsentState = ConsentState(),
@@ -129,8 +135,9 @@ class CompanionViewModel(
 
     private val _uiState = MutableStateFlow(
         CompanionUiState(
+            serverUrlInput = repository.serverUrlFlow.value,
             deviceNameInput = repository.defaultDeviceName(),
-            apiBaseUrl = repository.appConfig.apiBaseUrl,
+            apiBaseUrl = repository.serverUrlFlow.value,
             privacyPolicyUrl = repository.appConfig.privacyPolicyUrl,
             supportUrl = repository.appConfig.supportUrl,
             hasCoarseLocation = repository.hasCoarseLocationPermission(),
@@ -157,28 +164,33 @@ class CompanionViewModel(
                 baseFlow,
                 repository.enterpriseCapabilitiesFlow,
                 repository.visibleAppInventoryFlow,
-            ) { core, caps, apps ->
-                Triple(core, caps, apps)
-            }.collect { (snap, caps, apps) ->
+                repository.serverUrlFlow,
+                repository.connectionTestFeedbackFlow,
+            ) { core, caps, apps, serverUrl, testResult ->
+                UiSnapshot(core, caps, apps, serverUrl, testResult)
+            }.collect { snap ->
+                val core = snap.core
                 _uiState.update { current ->
                     current.copy(
                         isInitialized = true,
-                        disclosureAccepted = snap.prefs.disclosureAccepted,
-                        managementMode = snap.prefs.managementMode,
-                        session = snap.session,
-                        consentState = snap.prefs.consentState,
-                        enterprisePolicyState = snap.prefs.enterprisePolicyState,
-                        enterpriseCapabilities = caps,
-                        visibleApps = apps,
-                        connectionState = if (snap.prefs.consentState.collectionPaused) {
+                        disclosureAccepted = core.prefs.disclosureAccepted,
+                        managementMode = core.prefs.managementMode,
+                        session = core.session,
+                        consentState = core.prefs.consentState,
+                        enterprisePolicyState = core.prefs.enterprisePolicyState,
+                        enterpriseCapabilities = snap.caps,
+                        visibleApps = snap.apps,
+                        connectionState = if (core.prefs.consentState.collectionPaused) {
                             ConnectionState.PAUSED
                         } else {
-                            snap.connectionState
+                            core.connectionState
                         },
-                        latestHealth = snap.health,
-                        lastSuccessfulSyncEpochMs = snap.prefs.lastSuccessfulSyncEpochMs,
-                        pendingQueueCount = snap.queueCount,
-                        recentAudits = snap.prefs.recentAuditRecords,
+                        latestHealth = core.health,
+                        lastSuccessfulSyncEpochMs = core.prefs.lastSuccessfulSyncEpochMs,
+                        pendingQueueCount = core.queueCount,
+                        recentAudits = core.prefs.recentAuditRecords,
+                        apiBaseUrl = snap.serverUrl,
+                        connectionTestResult = snap.connectionTestResult,
                     )
                 }
             }
@@ -191,6 +203,14 @@ class CompanionViewModel(
         val connectionState: ConnectionState,
         val health: DeviceHealthSnapshot,
         val queueCount: Int,
+    )
+
+    private data class UiSnapshot(
+        val core: CoreSnapshot,
+        val caps: EnterpriseDeviceCapabilities,
+        val apps: List<InstalledAppSummary>,
+        val serverUrl: String,
+        val connectionTestResult: ConnectionTestResult?,
     )
 
     fun refreshRuntimeStatus() {
@@ -293,6 +313,31 @@ class CompanionViewModel(
 
     // --- Pairing & Explicit Confirmation ---
 
+    fun updateServerUrlInput(value: String) {
+        _uiState.update {
+            it.copy(
+                serverUrlInput = value,
+                connectionTestResult = null,
+                pairingError = null,
+            )
+        }
+    }
+
+    fun testServerConnection() {
+        if (_uiState.value.isTestingConnection) return
+        val currentInput = _uiState.value.serverUrlInput
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTestingConnection = true, pairingError = null) }
+            repository.testServerConnection(currentInput)
+            _uiState.update {
+                it.copy(
+                    isTestingConnection = false,
+                    serverUrlInput = repository.serverUrlFlow.value,
+                )
+            }
+        }
+    }
+
     fun setPairingMode(mode: PairingAuthMode) {
         _uiState.update { it.copy(pairingMode = mode, pairingError = null) }
     }
@@ -313,11 +358,75 @@ class CompanionViewModel(
         _uiState.update { it.copy(deviceNameInput = value, pairingError = null) }
     }
 
+    fun requestOpenQrScanner() {
+        if (repository.hasCameraPermission()) {
+            _uiState.update { it.copy(showQrScanner = true, showCameraRationaleDialog = false, pairingError = null) }
+        } else {
+            _uiState.update { it.copy(showCameraRationaleDialog = true, pairingError = null) }
+        }
+    }
+
+    fun dismissCameraRationale(declinedByUser: Boolean) {
+        _uiState.update {
+            it.copy(
+                showCameraRationaleDialog = false,
+                pairingError = if (declinedByUser) {
+                    "Camera permission declined — you can still type or paste your pairing code below."
+                } else {
+                    it.pairingError
+                },
+            )
+        }
+        if (declinedByUser) {
+            viewModelScope.launch {
+                repository.recordPermissionChange(PURPOSE_PAIRING_QR_CAMERA, granted = false)
+            }
+        }
+    }
+
+    fun onCameraPermissionResult(granted: Boolean) {
+        _uiState.update {
+            it.copy(
+                showCameraRationaleDialog = false,
+                showQrScanner = granted,
+                pairingError = if (granted) {
+                    null
+                } else {
+                    "Camera permission declined — you can still type or paste your pairing code below."
+                },
+            )
+        }
+        viewModelScope.launch {
+            repository.recordPermissionChange(PURPOSE_PAIRING_QR_CAMERA, granted = granted)
+        }
+    }
+
+    fun closeQrScanner() {
+        _uiState.update { it.copy(showQrScanner = false) }
+    }
+
+    fun onQrCodeScanned(rawPayload: String) {
+        _uiState.update {
+            it.copy(
+                pairingMode = PairingAuthMode.CODE_OR_QR,
+                pairingCodeInput = rawPayload.trim(),
+                showQrScanner = false,
+                pairingError = null,
+            )
+        }
+        submitPairingClaim()
+    }
+
     fun submitPairingClaim() {
         val state = _uiState.value
         if (state.isPairingBusy) return
         viewModelScope.launch {
             _uiState.update { it.copy(isPairingBusy = true, pairingError = null) }
+            val urlFeedback = repository.updateServerUrl(state.serverUrlInput)
+            if (urlFeedback is OperationFeedback.Error) {
+                _uiState.update { it.copy(isPairingBusy = false, pairingError = urlFeedback.message) }
+                return@launch
+            }
             val result = when (state.pairingMode) {
                 PairingAuthMode.CODE_OR_QR -> repository.claimPairingCode(
                     rawInput = state.pairingCodeInput,
@@ -890,6 +999,7 @@ class CompanionViewModel(
         const val PURPOSE_ENABLE_LOCATION_APPROX = "LOCATION_APPROXIMATE"
         const val PURPOSE_ENABLE_LOCATION_PRECISE = "LOCATION_PRECISE"
         const val PURPOSE_CONTINUOUS_LOCATION = "LOCATION_CONTINUOUS_FOREGROUND"
+        const val PURPOSE_PAIRING_QR_CAMERA = "PAIRING_QR_CAMERA"
     }
 }
 
