@@ -1,0 +1,6 @@
+{
+  "name": "GOOX Secure",
+  "description": "Transparent Android Enterprise device management and personal companion app with explicit consent and documented provisioning.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

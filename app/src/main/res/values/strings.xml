@@ -1,0 +1,150 @@
+<resources>
+    <string name="app_name">GOOX Secure</string>
+
+    <!-- Navigation -->
+    <string name="nav_status">Status</string>
+    <string name="nav_enterprise">Enterprise</string>
+    <string name="nav_consents">Consents</string>
+    <string name="nav_privacy">Privacy</string>
+
+    <!-- Android Enterprise DPC Description -->
+    <string name="enterprise_admin_description">Transparent Android Enterprise device policy controller for company-owned or explicitly enrolled work-profile devices.</string>
+
+    <!-- Stepped One-by-One Onboarding & Disclosure (Never promises Allow All) -->
+    <string name="disclosure_badge">TRANSPARENT DEVICE MANAGEMENT</string>
+    <string name="disclosure_title">GOOX Secure</string>
+    <string name="disclosure_subtitle">Choose Personal Companion Mode or Enterprise Managed-Device Mode. Permissions and enrollment steps are shown one by one with no "Allow all" shortcut.</string>
+    <string name="disclosure_relationship_title">Account &amp; Device Relationship</string>
+    <string name="disclosure_relationship_body">GOOX Secure operates openly with visible management status. You confirm the exact account or organization before any data is shared, and you can pause, revoke, or unlink at any time.</string>
+    <string name="disclosure_mode_personal_title">Personal Companion Mode</string>
+    <string name="disclosure_mode_personal_body">Account login, one-time pairing, visible consent, optional location, device health, optional launcher-visible app inventory, and safe allowlisted commands.</string>
+    <string name="disclosure_mode_enterprise_title">Enterprise Managed-Device Mode</string>
+    <string name="disclosure_mode_enterprise_body">Documented Android Enterprise Device Owner / Work Profile provisioning, visible management status, organization policies, managed Wi-Fi, app restrictions, screen-lock, USB/camera policies, remote lock, and managed wipe where supported.</string>
+    <string name="disclosure_never_title">Strictly Prohibited &amp; Never Implemented</string>
+    <string name="disclosure_never_body">GOOX Secure never collects passwords, keystrokes, private chats, call audio, microphone or camera recordings, or screen contents. Never uses AccessibilityService monitoring, stealth icons, calculator camouflage, or arbitrary shell commands.</string>
+    <string name="disclosure_transport_title">Transmission, Retention &amp; Stopping</string>
+    <string name="disclosure_transport_body">Data is encrypted via HTTPS (TLS 1.2+) and encrypted locally with Android Keystore when offline. Declining any optional permission or enrollment step continues cleanly in reduced-functionality mode.</string>
+    <string name="disclosure_accept_button">Begin Step-by-Step Setup</string>
+    <string name="disclosure_policy_link">Read Privacy Policy</string>
+
+    <!-- Onboarding Step Labels -->
+    <string name="onboarding_step_counter">Step %1$d of %2$d</string>
+    <string name="onboarding_decline_reduced">Decline &amp; Continue in Reduced Mode</string>
+    <string name="onboarding_back">Back</string>
+    <string name="onboarding_finish_to_pairing">Finish Setup &amp; Continue to Pairing</string>
+
+    <!-- Pairing & Sign-in -->
+    <string name="pairing_title">Link This Device</string>
+    <string name="pairing_subtitle">Connect to your GOOX Secure dashboard over authenticated HTTPS.</string>
+    <string name="pairing_mode_code">Pairing Code / QR</string>
+    <string name="pairing_mode_signin">Account Sign-In</string>
+    <string name="pairing_code_label">One-time pairing code or QR payload</string>
+    <string name="pairing_code_hint">e.g. GOOX-4829-AF10 or goox://pair?session=…</string>
+    <string name="pairing_code_helper">Generate a short-lived code from your GOOX Secure web dashboard under Add Device.</string>
+    <string name="pairing_email_label">Account email</string>
+    <string name="pairing_password_label">Password</string>
+    <string name="pairing_device_name_label">Friendly device name</string>
+    <string name="pairing_claim_button">Claim Pairing Session</string>
+    <string name="pairing_signin_button">Sign In &amp; Link Device</string>
+    <string name="pairing_endpoint_label">API Endpoint</string>
+    <string name="pairing_screen_protected">Screenshot protection active on this screen</string>
+
+    <!-- Confirm Link Step -->
+    <string name="confirm_link_title">Confirm Device Link</string>
+    <string name="confirm_link_subtitle">Verify that this GOOX Secure account belongs to you before storing device credentials.</string>
+    <string name="confirm_link_account_label">Account</string>
+    <string name="confirm_link_email_label">Email</string>
+    <string name="confirm_link_device_label">Device Name</string>
+    <string name="confirm_link_session_label">Pairing Session</string>
+    <string name="confirm_link_button">Confirm Link</string>
+    <string name="confirm_link_cancel">Cancel</string>
+
+    <!-- Device Status Screen -->
+    <string name="status_title">Device Status</string>
+    <string name="status_linked_account">Linked Account</string>
+    <string name="status_device_name">Device</string>
+    <string name="status_last_sync">Last Successful Sync</string>
+    <string name="status_never_synced">Not yet synced</string>
+    <string name="status_battery">Battery</string>
+    <string name="status_charging">Charging</string>
+    <string name="status_not_charging">On battery</string>
+    <string name="status_android_version">Android Version</string>
+    <string name="status_app_version">App Version</string>
+    <string name="status_enabled_categories">Enabled Data Categories</string>
+    <string name="status_none_enabled">No telemetry categories enabled</string>
+    <string name="status_offline_banner">Offline mode — permitted telemetry is encrypted and queued locally for automatic retry.</string>
+    <string name="status_paused_banner">Collection is paused — no telemetry is being collected or sent.</string>
+    <string name="status_queue_count">Encrypted offline queue: %1$d item(s)</string>
+    <string name="status_sync_now">Sync Now</string>
+    <string name="status_check_commands">Check Pending Commands</string>
+    <string name="status_pause_collection">Pause Collection</string>
+    <string name="status_resume_collection">Resume Collection</string>
+
+    <!-- Enterprise Managed-Device Screen -->
+    <string name="enterprise_title">Enterprise Management</string>
+    <string name="enterprise_subtitle">Documented Android Enterprise policies and hardware capability status.</string>
+    <string name="enterprise_not_supported_badge">Not supported on this device</string>
+    <string name="enterprise_enroll_work_profile">Enroll Work Profile (Documented)</string>
+    <string name="enterprise_sync_policies">Sync Organization Policies</string>
+    <string name="enterprise_switch_mode_personal">Switch to Personal Mode</string>
+    <string name="enterprise_switch_mode_enterprise">Switch to Enterprise Mode</string>
+
+    <!-- Consents & Permissions Screen -->
+    <string name="consents_title">Data Consents &amp; Permissions</string>
+    <string name="consents_subtitle">You control every telemetry category. Turning off a category stops collection immediately.</string>
+    <string name="consent_health_title">Device Health Telemetry</string>
+    <string name="consent_health_desc">Shares battery percentage, charging state, OS version, and app version. Requires no runtime permissions.</string>
+    <string name="consent_location_title">Optional Location</string>
+    <string name="consent_location_desc">Shares location on request or during sync. Works with approximate location and degrades safely if declined.</string>
+    <string name="consent_location_precision_approx">Approximate (Recommended)</string>
+    <string name="consent_location_precision_precise">Precise</string>
+    <string name="consent_continuous_location_title">Continuous Foreground Location</string>
+    <string name="consent_continuous_location_desc">Runs a visible Android foreground service with a persistent notification that cannot be hidden.</string>
+    <string name="consent_app_inventory_title">Installed-App Inventory (Scoped)</string>
+    <string name="consent_app_inventory_desc">Reports launcher-visible app names, package IDs, and versions where legally and technically permitted by Android.</string>
+    <string name="consent_security_events_title">Security &amp; Audit Events</string>
+    <string name="consent_security_events_desc">Records pairing, consent changes, policy status, pause/resume, and allowlisted command acknowledgements.</string>
+    <string name="permission_rationale_title">Permission Explanation</string>
+    <string name="permission_rationale_continue">Continue to System Prompt</string>
+    <string name="permission_rationale_decline">Not Now</string>
+    <string name="permission_status_granted">Granted</string>
+    <string name="permission_status_denied">Not granted</string>
+    <string name="permission_denied_notice">Location permission was declined. GOOX Secure continues working in reduced-functionality mode without location.</string>
+
+    <!-- Privacy & Data Controls Screen -->
+    <string name="privacy_title">Privacy &amp; Controls</string>
+    <string name="privacy_subtitle">Manage mode separation, session security, data lifecycle, and inspect your complete audit log.</string>
+    <string name="privacy_controls_section">Device &amp; Session Controls</string>
+    <string name="privacy_revoke_session">Revoke Session Token</string>
+    <string name="privacy_unlink_device">Unlink This Device</string>
+    <string name="privacy_export_data">Data Export Instructions</string>
+    <string name="privacy_delete_data">Delete Collected Data</string>
+    <string name="privacy_policy_button">Privacy Policy</string>
+    <string name="privacy_support_button">Support &amp; Help</string>
+    <string name="privacy_audit_section">Complete Local Audit Log</string>
+    <string name="privacy_audit_empty">No audit events recorded yet.</string>
+    <string name="privacy_unlink_confirm_title">Unlink This Device?</string>
+    <string name="privacy_unlink_confirm_body">This stops all collection, notifies the GOOX Secure server, wipes stored Keystore tokens and offline queue data, and returns to pairing.</string>
+    <string name="privacy_delete_confirm_title">Request Deletion of Collected Data?</string>
+    <string name="privacy_delete_confirm_body">Sends an authenticated deletion request to your GOOX Secure server and clears queued local telemetry on this device.</string>
+    <string name="privacy_export_dialog_title">Export Your Collected Data</string>
+    <string name="privacy_export_default_body">Sign in to your GOOX Secure web dashboard, open Account Settings → Data &amp; Privacy → Export Device Data, and request a signed JSON/CSV archive for this device ID. Requests are fulfilled over authenticated HTTPS.</string>
+    <string name="action_confirm">Confirm</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_close">Close</string>
+
+    <!-- Notifications -->
+    <string name="notif_channel_location_name">Continuous Location Sharing</string>
+    <string name="notif_channel_location_desc">Persistent visible notification shown while continuous location sharing is active.</string>
+    <string name="notif_channel_commands_name">Remote Command Alerts</string>
+    <string name="notif_channel_commands_desc">Visible confirmations when a high-impact command is received from your GOOX Secure dashboard.</string>
+    <string name="notif_location_active_title">GOOX Secure is sharing location</string>
+    <string name="notif_location_active_body">Continuous location sharing is enabled by your consent. Tap Stop to end immediately.</string>
+    <string name="notif_location_stop_action">Stop Sharing</string>
+
+    <!-- Content Descriptions -->
+    <string name="cd_app_shield">GOOX Secure shield</string>
+    <string name="cd_connection_status">Connection status indicator</string>
+    <string name="cd_battery_status">Battery level indicator</string>
+    <string name="cd_security_lock">Encrypted storage indicator</string>
+</resources>
